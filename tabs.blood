@@ -39,6 +39,8 @@ fn new_page(book: u64, changed: u64) -> Page needs { Gtk } {
         Gtk.tag(buf, c"number", c"foreground", c"#d9a1fe", 0),
         Gtk.tag(buf, c"call", c"foreground", c"#78ddd4", 0),
         Gtk.tag(buf, c"attribute", c"foreground", c"#f8b677", 0)]
+    let _ = Gtk.on_insert(buf, c"insert-text", Gtk.insert_callback(), 0, 0, 0)
+    let _ = Gtk.on_delete(buf, c"delete-range", Gtk.delete_callback(), 0, 0, 0)
     let _ = Gtk.connect(buf, c"changed", Gtk.symbol(0, c"gtk_widget_show"), changed, 0, 2)
     let box = Gtk.box_new(0, 8)
     let icon = Gtk.label(c"")

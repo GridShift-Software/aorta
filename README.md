@@ -83,13 +83,15 @@ Without Platelet, Blood 0.0.19 does not advertise LSP completion or formatting. 
 
 ## Build
 
+See the [local comparison with Helix](docs/performance.md) for the benchmark method, results and limitations.
+
 Tested on 64-bit Linux with Blood 0.0.19, Clang, GTK 3 and GtkSourceView 4. Install the development libraries (Debian/Ubuntu: `libgtk-3-dev libgtksourceview-4-dev`), then:
 
 ```sh
 blood check
 blood lint
 blood test --engine native
-blood build -o ./aorta
+blood build --release --opt 3 -o ./aorta
 ```
 
 On this Nix host, set these variables **before** testing or building so the linker and runtime use compatible GTK and Pango versions:

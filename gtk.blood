@@ -48,6 +48,21 @@ extern service Gtk {
     fn phase(controller: u64, phase: i32) = "gtk_event_controller_set_propagation_phase";
     fn last_event(gesture: u64, sequence: u64) -> u64 = "gtk_gesture_get_last_event";
     fn state(event: u64, mut mask: u32) -> i32 = "gdk_event_get_state";
+    @c_symbol("aorta_before_insert")
+    fn insert_callback() -> std.ffi.CFn<(u64, u64, u64, i32, u64) -> ()>;
+    @c_symbol("aorta_before_delete")
+    fn delete_callback() -> std.ffi.CFn<(u64, u64, u64, u64) -> ()>;
+    fn on_insert(buf: u64, signal: std.ffi.CStr, callback: std.ffi.CFn<(u64, u64, u64, i32, u64) -> ()>, data: u64, destroy: u64, flags: i32) -> u64 = "g_signal_connect_data";
+    fn on_delete(buf: u64, signal: std.ffi.CStr, callback: std.ffi.CFn<(u64, u64, u64, u64) -> ()>, data: u64, destroy: u64, flags: i32) -> u64 = "g_signal_connect_data";
+    fn data(object: u64, key: std.ffi.CStr) -> u64 = "g_object_get_data";
+    fn set_data(object: u64, key: std.ffi.CStr, value: u64) = "g_object_set_data";
+    fn lookup_mark(buf: u64, name: std.ffi.CStr) -> u64 = "gtk_text_buffer_get_mark";
+    fn new_mark(buf: u64, name: std.ffi.CStr, it: u64, left: i32) -> u64 = "gtk_text_buffer_create_mark";
+    fn move_mark(buf: u64, mark: u64, it: u64) = "gtk_text_buffer_move_mark";
+    fn delete_mark(buf: u64, mark: u64) = "gtk_text_buffer_delete_mark";
+    fn raw_offset(it: u64) -> i32 = "gtk_text_iter_get_offset";
+    fn count(buf: u64) -> i32 = "gtk_text_buffer_get_char_count";
+    fn pending() -> i32 = "gtk_events_pending";
     fn event_type(event: u64) -> i32 = "gdk_event_get_event_type";
     fn own(widget: u64, key: std.ffi.CStr, data: u64, release: u64) = "g_object_set_data_full";
     fn entry_value(entry: u64, text: std.ffi.CStr) = "gtk_entry_set_text";

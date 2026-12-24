@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Coalesce queued edits, sync changed GTK ranges, color Blood files progressively and defer symbol reindexing during typing. Preserve atomic saves and external-change checks.
+
 - Integrate optional Blood Platelet with enhanced hover docs, reference and implementation counts, signature help, parameter hints, navigation, completion, formatting, quick fixes and workspace rename.
 
 - Add multi-file tabs, independent undo history, unsaved markers and multi-file launch.
