@@ -4,6 +4,8 @@ namespace aorta
 // their parent container. GtkTextIter is opaque; reserve aligned scratch space.
 extern service Gtk {
     fn init(argc: u64, argv: u64) -> i32 = "gtk_init_check";
+    fn icon_name(name: std.ffi.CStr) = "gtk_window_set_default_icon_name";
+    fn icon_file(path: std.ffi.CStr, error: u64) -> i32 = "gtk_window_set_default_icon_from_file";
     fn window(kind: i32) -> u64 = "gtk_window_new";
     fn title(w: u64, s: std.ffi.CStr) = "gtk_window_set_title";
     fn size(w: u64, width: i32, height: i32) = "gtk_window_set_default_size";
