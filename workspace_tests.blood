@@ -1,0 +1,73 @@
+namespace aorta
+
+test "palette matches case-insensitive ordered abbreviations and isolates Blood tools" {
+    assert matches_command("Open Folder…", "op fo")
+    assert matches_command("Previous Tab", "PVT")
+    assert !matches_command("Close Tab", "open")
+    assert !blood_command(.Find) && !blood_command(.Save)
+    assert blood_command(.Format) && blood_command(.Check) && blood_command(.Definition)
+}
+
+test "plain completion never injects Blood keywords" {
+    let symbols = words_in("def say_hello():\n    print('🌍')\n")
+    assert complete("sa", 2, symbols, false).matches[0] == "say_hello"
+    assert complete("nam", 3, symbols, false).matches.is_empty()
+}
+
+test "line comments preserve indentation, blank lines and UTF-8" {
+    let code = "  α\n\n    b"
+    let result = comment_lines(code, "#")
+    assert result == "  # α\n\n    # b"
+    assert comment_lines(result, "#") == code
+    assert comment_lines("\tcall()", "//") == "\t// call()"
+}
+
+test "native tabs preserve dirty state, cursor and undo across file switches" {
+    provide { std.sys.Host, Gtk, std.os.Libc } {
+        if Gtk.init(0, 0) == 0 { return }
+        let d = build_window()
+        defer Gtk.unref(d.changed)
+        defer Gtk.destroy(d.window)
+        let e = sample("let x = 1")
+        d.display(e, true)
+        let first = d.page.buf
+        Gtk.insert_cursor(first, c"// ", -1)
+        d.sync(mut e)
+        assert e.doc.text == "// let x = 1" && e.saved != e.doc.text
+        let python = sample("print('hi')")
+        python.path = "script.py"
+        d.add_tab(mut e, move python)
+        assert d.tabs.len() == 2 && d.active == 1 && d.page.buf != first
+        assert Gtk.language(d.page.buf) != 0 && comment_prefix(d.page.buf, e.path) == "#"
+        assert d.open_file(mut e, "main.blood")
+        assert d.tabs.len() == 2 && d.active == 0 && d.page.buf == first
+        assert e.doc.text == "// let x = 1"
+        let it = [0u64; 16]
+        Gtk.at_mark(first, mut it, Gtk.caret(first))
+        assert Gtk.offset(it) == 3
+        Gtk.undo(first)
+        d.sync(mut e)
+        assert e.doc.text == e.saved
+        d.close_tab(mut e, 1)
+        assert d.tabs.len() == 1 && e.path == "main.blood"
+        d.close_tab(mut e, 0)
+        assert d.tabs.len() == 1 && e.path.is_empty() && e.doc.text.is_empty()
+    }
+}
+
+test "native language selection resets cleanly to plain text and Blood" {
+    provide { Gtk } {
+        if Gtk.init(0, 0) == 0 { return }
+        let d = build_window()
+        defer Gtk.unref(d.changed)
+        defer Gtk.destroy(d.window)
+        for path in ["example.py", "main.rs", "index.html", "app.js", "app.ts", "data.json", "test.go", "note.md"] {
+            set_mode(d.page.buf, path)
+            assert Gtk.language(d.page.buf) != 0
+        }
+        set_mode(d.page.buf, "note.unknown_extension")
+        assert language_name(d.page.buf, "note.unknown_extension") == "Plain Text"
+        set_mode(d.page.buf, "main.blood")
+        assert Gtk.language(d.page.buf) == 0 && language_name(d.page.buf, "main.blood") == "Blood"
+    }
+}

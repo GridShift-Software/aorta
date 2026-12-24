@@ -64,7 +64,7 @@ fn Panel.update(mut panel: Panel, d: Desktop, mut c: Client, e: Editor) needs { 
     }
 }
 
-fn Desktop.navigate(d: Desktop, mut e: Editor, mut files: Explorer, target: Location) needs { Gtk, std.sys.Fs, std.os.Libc } {
+fn Desktop.navigate(mut d: Desktop, mut e: Editor, mut files: Explorer, target: Location) needs { Gtk, std.sys.Fs, std.os.Libc } {
     if target.path.is_empty() { e.notice = "Definition is not a local file"; return }
     if target.path != e.path {
         if !(std.sys.Fs.exists(target.path) ?? false) { e.notice = "Definition source unavailable"; return }
@@ -74,15 +74,15 @@ fn Desktop.navigate(d: Desktop, mut e: Editor, mut files: Explorer, target: Loca
     e.doc.at = target.pos.byte(e.doc.text)
     e.notice = "${std.path.file_name(e.path) ?? e.path.clone()}:${target.pos.line + 1}"
     d.jump(e.doc)
-    Gtk.focus(d.view)
+    Gtk.focus(d.page.view)
 }
 
 fn Panel.unfold(mut panel: Panel, d: Desktop) needs { Gtk } {
     if !panel.folded { return }
     let a = [0u64; 16]
     let b = [0u64; 16]
-    Gtk.bounds(d.buf, mut a, mut b)
-    Gtk.remove(d.buf, d.invisible, a, b)
+    Gtk.bounds(d.page.buf, mut a, mut b)
+    Gtk.remove(d.page.buf, d.page.invisible, a, b)
     panel.folded = false
 }
 
@@ -103,11 +103,11 @@ fn Panel.toggle(mut panel: Panel, d: Desktop, c: Client, mut e: Editor) needs { 
     if start >= end { return }
     let a = [0u64; 16]
     let b = [0u64; 16]
-    Gtk.at_offset(d.buf, mut a, scalars(e.doc.text[0..start]))
-    Gtk.at_offset(d.buf, mut b, scalars(e.doc.text[0..end]))
+    Gtk.at_offset(d.page.buf, mut a, scalars(e.doc.text[0..start]))
+    Gtk.at_offset(d.page.buf, mut b, scalars(e.doc.text[0..end]))
     e.doc.at = header
     d.jump(e.doc)
-    Gtk.apply(d.buf, d.invisible, a, b)
+    Gtk.apply(d.page.buf, d.page.invisible, a, b)
     panel.folded = true
     e.notice = "Folded lines ${range.first + 2}–${range.last + 1}  •  Ctrl+E to expand"
 }
@@ -121,10 +121,10 @@ fn Client.update_tip(mut c: Client, d: Desktop, info: Insight) needs { Gtk } {
     }
     if c.tip.is_empty() || c.pointer < 0 { return }
     let it = [0u64; 16]
-    Gtk.at_offset(d.buf, mut it, c.pointer)
-    if Gtk.tagged(it, d.problem) == 0 && Gtk.tagged(it, d.tags[1]) == 0 && Gtk.tagged(it, d.tags[2]) == 0 {
+    Gtk.at_offset(d.page.buf, mut it, c.pointer)
+    if Gtk.tagged(it, d.page.problem) == 0 && Gtk.tagged(it, d.page.tags[1]) == 0 && Gtk.tagged(it, d.page.tags[2]) == 0 {
         provide { std.mem.Arena } {
-            Gtk.tip(d.view, std.ffi.CStr.from_str(c.tip) ?? c"")
+            Gtk.tip(d.page.view, std.ffi.CStr.from_str(c.tip) ?? c"")
         }
     }
     c.tip = ""

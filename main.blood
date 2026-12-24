@@ -41,30 +41,33 @@ fn desktop_icon() needs { Gtk, std.sys.Process, std.sys.Fs } {
 pub fn main() -> u8 {
     provide { std.sys.Host, std.os.Libc, Gtk } {
         let args = std.os.args()
-        if args.len() > 1 {
-            std.sys.Stdio.eprintln("Usage: aorta [file.blood | directory]")
-            return 2
-        }
-        let editor = Editor { path: "", saved: "", exists: false, doc: Snapshot { text: "" } }
+        let editor = empty_document()
+        let extra: Vec<Editor> = []
+        let seen = Set.new<str>()
         let folder = "."
-        if args.len() == 1 {
-            let path = args[0]
+        for path in args {
             let is_dir = try { std.sys.Fs.lstat(path)?.kind == .Dir } catch { std.sys.IoError { .. } => false }
-            if is_dir { folder = path.clone() } else {
-                let .Some(file) = load(path) else {
-                    std.sys.Stdio.eprintln("Expected a regular UTF-8 text file or new path")
-                    return 1
-                }
-                editor = move file
-                editor.path = std.sys.Fs.resolve(path) ?? path.clone()
-                folder = std.path.parent(editor.path) ?? "."
+            if is_dir {
+                if args.len() != 1 { std.sys.Stdio.eprintln("Usage: aorta [directory | file ...]"); return 2 }
+                folder = path.clone()
+                break
             }
+            let .Some(file) = load(path) else {
+                std.sys.Stdio.eprintln("Expected a regular UTF-8 text file or new path: $path")
+                return 1
+            }
+            file.path = std.sys.Fs.resolve(path) ?? path.clone()
+            if !seen.insert(file.path.clone()) { continue }
+            if editor.path.is_empty() {
+                editor = move file
+                folder = std.path.parent(editor.path) ?? "."
+            } else { extra.push(move file) }
         }
         if Gtk.init(0, 0) == 0 {
             std.sys.Stdio.eprintln("Cannot open a graphical display")
             return 1
         }
         desktop_icon()
-        desktop(mut editor, folder)
+        desktop(mut editor, folder, move extra)
     }
 }

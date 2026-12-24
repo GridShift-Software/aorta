@@ -11,8 +11,10 @@ fn Client.offline(mut c: Client, mut e: Editor) {
 fn service_turn(move process: Option<std.sys.IoChild>, mut c: Client, mut e: Editor, folder: str) -> Option<std.sys.IoChild> needs { std.sys.Process, std.sys.Fs } {
     if c.restart || c.path != e.path || (e.path.is_empty() && folder != c.folder) {
         c.close_document()
-        let root = if e.path.is_empty() { project(folder) }
-                   else if e.path.ends_with(".blood") { project(std.path.parent(e.path) ?? "") }
+        // Park an existing server while another language is active. Don't
+        // start one for plain text, or restart it on every round-trip.
+        let root = if is_blood(e.path) { project(std.path.parent(e.path) ?? "") }
+                   else if process.is_some() { c.root.clone() }
                    else { "" }
         if c.restart || root != c.root || (!root.is_empty() && process.is_none()) {
             shutdown(move process, mut c.wire)
@@ -29,7 +31,7 @@ fn service_turn(move process: Option<std.sys.IoChild>, mut c: Client, mut e: Edi
     }
     let .Some(child) = move process else { return .None }
     let now = std.perf.now_ns()
-    if c.ready && (!c.opened || c.save_pending || (c.due != 0 && now >= c.due)) { c.flush(e.doc.text) }
+    if c.ready && is_blood(e.path) && (!c.opened || c.save_pending || (c.due != 0 && now >= c.due)) { c.flush(e.doc.text) }
     if c.opened && c.can_hover && c.hover_due != 0 && now >= c.hover_due && c.due == 0 && c.pointer >= 0 {
         c.hover_due = 0
         let at = byte_offset(e.doc.text, c.pointer)

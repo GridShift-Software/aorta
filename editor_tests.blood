@@ -48,13 +48,14 @@ test "native buffer updates invalidate diagnostics and formatting is undoable" {
         defer Gtk.unref(d.changed)
         defer Gtk.destroy(d.window)
         let e = sample("fn f() {\nlet s = \"λ\"\n}")
-        d.display(e.doc, true)
+        d.display(e, true)
         e.findings.push("stale")
         let .Some(next) = formatted(e.doc) else { assert false; return }
-        d.display(next, false)
+        e.doc = next.clone()
+        d.display(e, false)
         d.sync(mut e)
         assert e.doc.text == next.text && e.findings.is_empty()
-        Gtk.undo(d.buf)
+        Gtk.undo(d.page.buf)
         assert Gtk.visible(d.changed) != 0
         d.sync(mut e)
         assert e.doc.text == e.saved
@@ -95,10 +96,10 @@ test "hover resolves documented methods and current-buffer completions" {
     let help = info.help(e, call + 3)
     assert help.contains("fn Value.double") && help.contains("Doubles a value.\nKept in memory.")
     assert definition(e.doc.text, call + 3) == .Some(e.doc.text.find("double")?)
-    let items = complete(e.doc.text, e.doc.text.len(), info.symbols)
+    let items = complete(e.doc.text, e.doc.text.len(), info.symbols, true)
     assert items.prefix == "dou" && items.matches[0] == "double"
-    assert complete("nam", 3, info.symbols).matches[0] == "namespace"
-    assert complete("name", 2, info.symbols).matches.is_empty()
+    assert complete("nam", 3, info.symbols, true).matches[0] == "namespace"
+    assert complete("name", 2, info.symbols, true).matches.is_empty()
 }
 
 test "compiler diagnostics mark the failing token and take priority over docs" {

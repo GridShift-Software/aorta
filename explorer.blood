@@ -1,7 +1,8 @@
 namespace aorta
 
 struct Explorer {
-    folder: str = "", list: u64 = 0, entries: Vec<std.sys.DirEntry> = []
+    folder: str = "", list: u64 = 0, entries: Vec<std.sys.DirEntry> = [],
+    labels: Vec<u64> = [], current: u64 = 0
 }
 
 fn directory(path: str) -> Option<Vec<std.sys.DirEntry>> needs { std.sys.Fs } {
@@ -21,6 +22,8 @@ fn Explorer.browse(mut files: Explorer, d: Desktop, path: str, mut e: Editor) ne
     if files.list != 0 { Gtk.destroy(files.list) }
     files.folder = folder
     files.entries = move entries
+    files.labels.clear()
+    files.current = 0
     files.list = Gtk.list()
     Gtk.name(files.list, c"files")
     Gtk.pack(d.browser, files.list, 1, 1, 0)
@@ -33,16 +36,30 @@ fn Explorer.browse(mut files: Explorer, d: Desktop, path: str, mut e: Editor) ne
         let label = Gtk.label(c"")
         Gtk.align(label, 0.0)
         Gtk.ellipsis(label, 2)
-        let prefix = if entry.kind == .Dir { "▸   " } else if entry.name.ends_with(".blood") { "◇   " } else { "·    " }
+        let prefix = if entry.kind == .Dir { "▸   " } else { "${file_icon(entry.name)}   " }
         caption(label, "$prefix${entry.name}")
         if entry.kind == .Dir { Gtk.name(label, c"directory") }
-        if std.path.join(files.folder, entry.name) == e.path { Gtk.name(label, c"current") }
+        files.labels.push(label)
         Gtk.add(files.list, label)
     }
+    files.mark(e.path)
     Gtk.show(files.list)
 }
 
-fn Explorer.pick(mut files: Explorer, d: Desktop, mut e: Editor) -> bool needs { Gtk, std.sys.Fs, std.os.Libc } {
+fn Explorer.mark(mut files: Explorer, path: str) needs { Gtk } {
+    if files.current != 0 { Gtk.name(files.current, c"file"); files.current = 0 }
+    if (std.path.parent(path) ?? "") != files.folder { return }
+    let leaf = std.path.file_name(path) ?? { return }
+    for i in 0u64..files.entries.len() {
+        if files.entries[i].name == leaf {
+            files.current = files.labels[i]
+            Gtk.name(files.current, c"current")
+            break
+        }
+    }
+}
+
+fn Explorer.pick(mut files: Explorer, mut d: Desktop, mut e: Editor) -> bool needs { Gtk, std.sys.Fs } {
     if files.list == 0 { return false }
     let row = Gtk.selected(files.list)
     if row == 0 { return false }
@@ -51,14 +68,5 @@ fn Explorer.pick(mut files: Explorer, d: Desktop, mut e: Editor) -> bool needs {
     let path = std.path.join(files.folder, files.entries[index].name)
     if files.entries[index].kind == .Dir { files.browse(d, path, mut e) }
     else if d.open_file(mut e, path) { files.browse(d, std.path.parent(path) ?? ".", mut e) }
-    true
-}
-
-fn Desktop.open_file(d: Desktop, mut e: Editor, path: str) -> bool needs { Gtk, std.sys.Fs, std.os.Libc } {
-    if path == e.path { return false }
-    if !d.confirm(mut e) { return false }
-    let .Some(file) = load(path) else { e.notice = "Expected a regular UTF-8 text file"; return false }
-    e = move file
-    d.display(e.doc, true)
     true
 }

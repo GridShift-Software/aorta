@@ -20,9 +20,9 @@ fn syntax(t: str) -> Option<u64> {
 fn Desktop.highlight(d: Desktop, s: str) needs { Gtk } {
     let a = [0u64; 16]
     let b = [0u64; 16]
-    Gtk.bounds(d.buf, mut a, mut b)
-    Gtk.remove(d.buf, d.problem, a, b)
-    for tag in d.tags { Gtk.remove(d.buf, tag, a, b) }
+    Gtk.bounds(d.page.buf, mut a, mut b)
+    Gtk.remove(d.page.buf, d.page.problem, a, b)
+    for tag in d.page.tags { Gtk.remove(d.page.buf, tag, a, b) }
     let i = 0u64
     let start = 0i32
     while i < s.len() {
@@ -32,9 +32,9 @@ fn Desktop.highlight(d: Desktop, s: str) needs { Gtk } {
         if i > 0 && s.byte(i - 1) == 64 && word(s.byte(i)) { style = .Some(6) }
         if style.is_none() && word(s.byte(i)) && j < s.len() && s.byte(j) == 40 { style = .Some(5) }
         if style is .Some(tag) {
-            Gtk.at_offset(d.buf, mut a, start)
-            Gtk.at_offset(d.buf, mut b, end)
-            Gtk.apply(d.buf, d.tags[tag], a, b)
+            Gtk.at_offset(d.page.buf, mut a, start)
+            Gtk.at_offset(d.page.buf, mut b, end)
+            Gtk.apply(d.page.buf, d.page.tags[tag], a, b)
         }
         start = end
         i = j
@@ -43,50 +43,51 @@ fn Desktop.highlight(d: Desktop, s: str) needs { Gtk } {
 
 fn Desktop.jump(d: Desktop, doc: Snapshot) needs { Gtk } {
     let it = [0u64; 16]
-    Gtk.at_offset(d.buf, mut it, scalars(doc.text[0..doc.at]))
-    Gtk.place(d.buf, it)
-    Gtk.reveal(d.view, Gtk.caret(d.buf))
+    Gtk.at_offset(d.page.buf, mut it, scalars(doc.text[0..doc.at]))
+    Gtk.place(d.page.buf, it)
+    Gtk.reveal(d.page.view, Gtk.caret(d.page.buf))
 }
 
-fn Desktop.display(d: Desktop, doc: Snapshot, loading: bool) needs { Gtk } {
+fn Desktop.display(d: Desktop, e: Editor, loading: bool) needs { Gtk } {
+    let doc = e.doc
     provide { std.mem.Arena } {
         let value = std.ffi.CStr.from_str(doc.text) ?? { return }
         if loading {
-            Gtk.begin_load(d.buf)
-            Gtk.set(d.buf, value, -1)
-            Gtk.end_load(d.buf)
+            Gtk.begin_load(d.page.buf)
+            Gtk.set(d.page.buf, value, -1)
+            Gtk.end_load(d.page.buf)
         } else {
             // Group format into one native Undo, without clearing prior history.
             let a = [0u64; 16]
             let b = [0u64; 16]
-            Gtk.bounds(d.buf, mut a, mut b)
-            Gtk.begin_edit(d.buf)
-            Gtk.delete(d.buf, mut a, mut b)
-            Gtk.insert(d.buf, mut a, value, -1)
-            Gtk.end_edit(d.buf)
+            Gtk.bounds(d.page.buf, mut a, mut b)
+            Gtk.begin_edit(d.page.buf)
+            Gtk.delete(d.page.buf, mut a, mut b)
+            Gtk.insert(d.page.buf, mut a, value, -1)
+            Gtk.end_edit(d.page.buf)
         }
     }
     Gtk.hide(d.changed)
-    d.highlight(doc.text)
+    if is_blood(e.path) { d.highlight(doc.text) }
     d.jump(doc)
 }
 
 fn Desktop.sync(d: Desktop, mut e: Editor) needs { Gtk } {
     let a = [0u64; 16]
     let b = [0u64; 16]
-    Gtk.bounds(d.buf, mut a, mut b)
-    let value = Gtk.text(d.buf, a, b, 1)
+    Gtk.bounds(d.page.buf, mut a, mut b)
+    let value = Gtk.text(d.page.buf, a, b, 1)
     defer Gtk.free(value.as_ptr())
     e.doc.text = value.to_str() ?? { e.notice = "Unable to read UTF-8 buffer"; return }
     Gtk.hide(d.changed)
     e.findings.clear()
     e.notice = ""
-    d.highlight(e.doc.text)
+    if is_blood(e.path) { d.highlight(e.doc.text) }
     d.refresh(e)
 }
 
 fn Desktop.choose(d: Desktop, action: Action) -> Option<str> needs { Gtk } {
-    let dialog = if action == .Save { Gtk.chooser(c"Save Blood file", d.window, 1, c"Save", c"Cancel") }
+    let dialog = if action == .Save { Gtk.chooser(c"Save file", d.window, 1, c"Save", c"Cancel") }
                  else if action == .Folder { Gtk.chooser(c"Open folder", d.window, 2, c"Open", c"Cancel") }
                  else { Gtk.chooser(c"Open file", d.window, 0, c"Open", c"Cancel") }
     defer Gtk.unref(dialog)
@@ -100,10 +101,15 @@ fn Desktop.choose(d: Desktop, action: Action) -> Option<str> needs { Gtk } {
 fn Desktop.save(d: Desktop, mut e: Editor) needs { Gtk, std.sys.Fs, std.os.Libc } {
     if e.path.is_empty() {
         let .Some(path) = d.choose(.Save) else { return }
+        if d.lookup(e, path).is_some() { e.notice = "That file is already open in another tab"; return }
         let .Some(target) = load(path) else { e.notice = "Cannot save to that path"; return }
         target.doc = e.doc.clone()
         target.save()
-        if target.saved == e.doc.text && target.exists { e = move target }
+        if target.notice.starts_with("Saved ") {
+            e = move target
+            set_mode(d.page.buf, e.path)
+            if is_blood(e.path) { d.highlight(e.doc.text) }
+        }
         else { e.notice = target.notice.clone() }
     } else { e.save() }
 }
@@ -113,7 +119,9 @@ fn Desktop.confirm(d: Desktop, mut e: Editor) -> bool needs { Gtk, std.sys.Fs, s
     let dialog = Gtk.dialog()
     Gtk.transient(dialog, d.window)
     Gtk.title(dialog, c"Unsaved changes")
-    Gtk.pack(Gtk.content(dialog), Gtk.label(c"    Save changes before closing this file?    "), 1, 1, 24)
+    let question = Gtk.label(c"")
+    caption(question, "    Save changes to ${d.tab_name(e)} before closing?    ")
+    Gtk.pack(Gtk.content(dialog), question, 1, 1, 24)
     let _ = Gtk.action(dialog, c"Cancel", 0)
     let _ = Gtk.action(dialog, c"Discard", 1)
     let _ = Gtk.action(dialog, c"Save", 2)
@@ -124,11 +132,22 @@ fn Desktop.confirm(d: Desktop, mut e: Editor) -> bool needs { Gtk, std.sys.Fs, s
     answer == 1
 }
 
-fn Desktop.dispatch(d: Desktop, mut e: Editor, mut files: Explorer, mut c: Client, mut panel: Panel, action: Action) -> bool needs { Gtk, std.sys.Fs, std.os.Libc, std.sys.Process } {
+fn Desktop.dispatch(mut d: Desktop, mut e: Editor, mut files: Explorer, mut c: Client, mut panel: Panel, action: Action) -> bool needs { Gtk, std.sys.Fs, std.os.Libc, std.sys.Process } {
+    if blood_command(action) && !is_blood(e.path) { e.notice = "This command requires a Blood file"; return true }
     if action != .Fold { panel.unfold(d) }
     match action {
+        .Palette => {},
+        .Find | .FindNext => d.find(mut e, action == .Find),
+        .Comment => d.toggle_comment(mut e),
+        .New => d.add_tab(mut e, empty_document()),
+        .Close => { let current = d.active; d.close_tab(mut e, current) },
+        .PrevTab | .NextTab => {
+            let n = d.tabs.len()
+            let index = if action == .PrevTab { (d.active + n - 1) % n } else { (d.active + 1) % n }
+            d.select(mut e, index)
+        },
         .Fold => panel.toggle(d, c, mut e),
-        .Quit => return !d.confirm(mut e),
+        .Quit => return !d.confirm_all(mut e),
         .Open | .Folder => {
             let .Some(path) = d.choose(action) else { return true }
             if action == .Folder { files.browse(d, path, mut e) }
@@ -150,7 +169,7 @@ fn Desktop.dispatch(d: Desktop, mut e: Editor, mut files: Explorer, mut c: Clien
                 e.doc = move next
                 e.findings.clear()
                 c.changed(mut e)
-                d.display(e.doc, false)
+                d.display(e, false)
             }
             e.notice = "Formatted"
         },
@@ -178,7 +197,7 @@ fn Desktop.dispatch(d: Desktop, mut e: Editor, mut files: Explorer, mut c: Clien
     true
 }
 
-fn desktop(mut e: Editor, folder: str) -> u8 needs { Gtk, std.os.Libc, std.sys.Fs, std.sys.Process } {
+fn desktop(mut e: Editor, folder: str, move extra: Vec<Editor>) -> u8 needs { Gtk, std.os.Libc, std.sys.Fs, std.sys.Process } {
     let d = build_window()
     defer Gtk.unref(d.changed)
     defer Gtk.destroy(d.window)
@@ -192,10 +211,14 @@ fn desktop(mut e: Editor, folder: str) -> u8 needs { Gtk, std.os.Libc, std.sys.F
     let files = Explorer {}
     files.browse(d, folder, mut e)
     let info = Insight {}
-    d.display(e.doc, true)
+    set_mode(d.page.buf, e.path)
+    d.display(e, true)
     d.refresh(e)
+    for file in move extra { d.add_tab(mut e, move file) }
+    d.select(mut e, 0)
     Gtk.show(d.window)
-    Gtk.focus(d.view)
+    d.refresh(e)
+    Gtk.focus(d.page.view)
     let last = -1i32
     let items = Suggestions {}
     loop {
@@ -206,15 +229,33 @@ fn desktop(mut e: Editor, folder: str) -> u8 needs { Gtk, std.os.Libc, std.sys.F
             c.changed(mut e)
             last = -1
         }
-        if files.pick(d, mut e) { panel.unfold(d); d.refresh(e); Gtk.focus(d.view); last = -1 }
+        let selected = Gtk.current_page(d.book)
+        if selected >= 0 && selected.to_u64() != d.active {
+            panel.unfold(d)
+            d.select(mut e, selected.to_u64())
+            files.mark(e.path)
+            last = -1
+        }
+        for index in 0u64..d.tabs.len() {
+            if pressed(d.tabs[index].page.close) {
+                panel.unfold(d)
+                d.close_tab(mut e, index)
+                files.mark(e.path)
+                d.refresh(e)
+                last = -1
+                break
+            }
+        }
+        if files.list != 0 && Gtk.selected(files.list) != 0 { panel.unfold(d) }
+        if files.pick(mut d, mut e) { d.refresh(e); Gtk.focus(d.page.view); last = -1 }
         if Gtk.active(d.server) != 0 {
             Gtk.reset(d.server, 0)
             c.restart = true
             panel.unfold(d)
-            Gtk.focus(d.view)
+            Gtk.focus(d.page.view)
         }
         process = service_turn(move process, mut c, mut e, files.folder)
-        panel.update(d, mut c, e)
+        if is_blood(e.path) { panel.update(d, mut c, e) }
         if c.diagnostics_changed {
             c.diagnostics_changed = false
             d.mark_findings(e)
@@ -228,14 +269,17 @@ fn desktop(mut e: Editor, folder: str) -> u8 needs { Gtk, std.os.Libc, std.sys.F
             last = -1
             continue
         }
-        if last == -1 { info.symbols = declarations(e.doc.text); info.last = -2 }
-        info.hover(d, e)
-        c.update_tip(d, info)
+        let blood = is_blood(e.path)
+        if last == -1 {
+            info.symbols = if blood { declarations(e.doc.text) } else { words_in(e.doc.text) }
+            info.last = -2
+        }
+        if blood { info.hover(d, e); c.update_tip(d, info) }
         let it = [0u64; 16]
-        Gtk.at_mark(d.buf, mut it, Gtk.caret(d.buf))
+        Gtk.at_mark(d.page.buf, mut it, Gtk.caret(d.page.buf))
         let offset = Gtk.offset(it)
         if offset != last {
-            items = if edited { complete(e.doc.text, byte_offset(e.doc.text, offset), info.symbols) } else { Suggestions {} }
+            items = if edited { complete(e.doc.text, byte_offset(e.doc.text, offset), info.symbols, blood) } else { Suggestions {} }
             items.show(d)
             caption(d.position, "Ln ${Gtk.line(it) + 1}    Col ${Gtk.column(it) + 1}")
             last = offset
@@ -246,12 +290,14 @@ fn desktop(mut e: Editor, folder: str) -> u8 needs { Gtk, std.os.Libc, std.sys.F
         for t in d.tools {
             if Gtk.active(t.button) != 0 { Gtk.reset(t.button, 0); action = .Some(t.action) }
         }
+        if action is .Some(.Palette) { action = d.palette(blood); Gtk.focus(d.page.view) }
         if action is .Some(command) {
             e.doc.at = byte_offset(e.doc.text, offset)
             last = -1
             if !d.dispatch(mut e, mut files, mut c, mut panel, command) { return 0 }
+            files.mark(e.path)
             d.refresh(e)
-            Gtk.focus(d.view)
+            Gtk.focus(d.page.view)
         }
         let _ = Gtk.step(1)
     }
