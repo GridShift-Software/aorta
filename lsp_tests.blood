@@ -1,0 +1,105 @@
+namespace aorta
+
+test "framing waits for complete UTF-8 and separates concatenated messages" {
+    let w = Wire {}
+    w.input.push_str("Content-Length: 4\r\n\r\n")
+    w.input.push_byte(0xf0)
+    assert w.next().is_none()
+    w.input.push_bytes([0x9fu8, 0x8cu8, 0x8du8])
+    w.input.push_str("Content-Length: 2\r\n\r\n{}")
+    assert w.next() == .Some("🌍")
+    assert w.next() == .Some("{}")
+    assert !w.broken && w.next().is_none()
+    w.input.push_str("Content-Length: 999999999\r\n\r\n")
+    assert w.next().is_none() && w.broken
+}
+
+test "UTF-16 positions and local file URIs round trip" {
+    let s = "x\r\nλ🌍z"
+    let p = position(s, 9)
+    assert p.line == 1 && p.character == 3 && p.byte(s) == 9
+    let path = "/tmp/space # λ%.blood"
+    assert local_path(file_uri(path)) == .Some(path)
+    assert local_path("file://remote/path").is_none()
+}
+
+test "only current document versions and outstanding request IDs affect the UI" {
+    let e = sample("bad")
+    e.path = "/src/a.blood"
+    let c = Client { path: e.path.clone(), ready: true, opened: true, version: 3, hover_id: 8 }
+    c.receive(mut e, "{\"id\":7,\"result\":{\"contents\":\"old\"}}")?
+    assert c.tip.is_empty()
+    let message = "{\"method\":\"textDocument/publishDiagnostics\",\"params\":{\"uri\":\"file:///src/a.blood\",\"version\":3,\"diagnostics\":[{\"message\":\"bad\",\"range\":{\"start\":{\"line\":0,\"character\":0},\"end\":{\"line\":0,\"character\":3}}}]}}"
+    c.receive(mut e, message.replace("a.blood", "b.blood"))?
+    assert e.live.is_empty()
+    c.receive(mut e, message)?
+    assert e.live.len() == 1 && e.live[0].end == 3
+    c.changed(mut e)
+    c.flush(e.doc.text)
+    c.receive(mut e, message)?
+    c.receive(mut e, "{\"id\":8,\"result\":{\"contents\":\"old\"}}")?
+    assert e.live.is_empty() && c.tip.is_empty()
+}
+
+test "wire sends full document edits before save and balances open and close" {
+    let e = sample("namespace demo")
+    let c = Client { path: "/tmp/a.blood", ready: true }
+    c.changed(mut e)
+    c.flush(e.doc.text)
+    e.doc.text.push("\n// 🌍")
+    c.changed(mut e)
+    c.save_pending = true
+    c.flush(e.doc.text)
+    c.close_document()
+    let w = Wire {}
+    w.input.push_bytes(c.wire.output.view_of())
+    for name in ["didOpen", "didChange", "didSave", "didClose"] {
+        let .Some(body) = w.next() else { assert false; return }
+        let json = std.json.Cursor.new(body)
+        assert json.field("method")?.as_str()? == "textDocument/$name"
+        if name == "didChange" {
+            assert json.field("params")?.field("contentChanges")?.index(0)?.field("text")?.as_str()? == e.doc.text
+        }
+    }
+    assert w.input.is_empty()
+}
+
+test "live Blood server initializes and resolves editor requests" {
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.with_prefix("aorta-server-")?
+        defer dir.close()?
+        std.sys.write_text(dir.join("package.blood")?, "Package { name: \"demo\" }")?
+        let e = sample("namespace demo\n/// Adds one.\npub fn add(a: u64) -> u64 { a + 1 }\nfn main() {\n    let b = add(1)\n}\n")
+        e.path = dir.join("main.blood")?
+        std.sys.write_text(e.path, e.doc.text)?
+        let c = Client {}
+        let process: Option<std.sys.IoChild> = .None
+        defer shutdown(move process, mut c.wire)
+        let deadline = std.perf.now_ns() + 10000000000
+        let phase = 0u64
+        while std.perf.now_ns() < deadline {
+            process = service_turn(move process, mut c, mut e, dir.path())
+            assert process.is_some()
+            if phase == 0 && c.ready {
+                let p = Position { line: 4, character: 13 }
+                c.hover_id = c.query("textDocument/hover", p)
+                c.definition_id = c.query("textDocument/definition", p)
+                c.search("add")
+                phase = 1
+            }
+            if phase == 1 && c.destination.is_some() && !c.matches.is_empty() && !c.tip.is_empty() && !c.folds.is_empty() && !c.outline.is_empty() {
+                assert c.tip.contains("Adds one")
+                e.doc.text = "namespace demo\nfn main() { let a: u64 = true }\n"
+                c.changed(mut e)
+                phase = 2
+            }
+            if phase == 2 && !e.live.is_empty() {
+                assert e.live[0].message.contains("type_mismatch")
+                phase = 3
+                break
+            }
+        }
+        assert phase == 3
+        c.close_document()
+    }
+}

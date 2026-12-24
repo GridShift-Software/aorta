@@ -1,0 +1,123 @@
+namespace aorta
+
+fn sample(text: str) -> Editor {
+    Editor { path: "main.blood", saved: text.clone(), exists: true, doc: Snapshot { text: text.clone() } }
+}
+
+test "saving a new file refuses subsequent external changes" {
+    provide { std.sys.Host, std.os.Libc } {
+        let dir = std.r#test.TempDir.with_prefix("aorta-")?
+        defer dir.close()?
+        let path = dir.join("main.blood")?
+        let .Some(e) = load(path) else { assert false; return }
+        e.doc.text = "namespace demo"
+        e.save()
+        assert e.exists && std.sys.Fs.read_text(path)? == e.saved
+        std.sys.write_text(path, "external")?
+        e.doc.text.push("\n")
+        e.save()
+        assert e.doc.text != e.saved
+        assert std.sys.Fs.read_text(path)? == "external"
+    }
+}
+
+test "GTK character offsets round-trip through UTF-8 and CRLF" {
+    let s = "aλ\r\nb"
+    assert byte_offset(s, 2) == 3
+    assert byte_offset(s, 3) == 4
+    assert byte_offset(s, 4) == 5
+    assert scalars(s[0..5]) == 4
+    assert following(s, 3) == 5
+    assert line_end(s, 0) == 3
+}
+
+test "syntax distinguishes strings, comments, types, and keywords" {
+    assert syntax("fn") == .Some(0)
+    assert syntax("\"fn\"") == .Some(1)
+    assert syntax("// fn") == .Some(2)
+    assert syntax("Editor") == .Some(3)
+    assert syntax("u64") == .Some(3)
+    assert syntax("42") == .Some(4)
+    assert syntax("filename").is_none()
+}
+
+test "native buffer updates invalidate diagnostics and formatting is undoable" {
+    provide { Gtk } {
+        if Gtk.init(0, 0) == 0 { return }
+        let d = build_window()
+        defer Gtk.unref(d.changed)
+        defer Gtk.destroy(d.window)
+        let e = sample("fn f() {\nlet s = \"λ\"\n}")
+        d.display(e.doc, true)
+        e.findings.push("stale")
+        let .Some(next) = formatted(e.doc) else { assert false; return }
+        d.display(next, false)
+        d.sync(mut e)
+        assert e.doc.text == next.text && e.findings.is_empty()
+        Gtk.undo(d.buf)
+        assert Gtk.visible(d.changed) != 0
+        d.sync(mut e)
+        assert e.doc.text == e.saved
+    }
+}
+
+test "layout ignores braces in strings and comments, preserves CRLF and is idempotent" {
+    let doc = Snapshot { text: "fn example() {  \r\nlet s = \"}\" // {\r\n }", at: 20 }
+    let .Some(a) = formatted(doc) else { assert false; return }
+    assert a.text == "fn example() {\r\n    let s = \"}\" // {\r\n}\r\n"
+    let .Some(b) = formatted(a) else { assert false; return }
+    assert a.text == b.text
+    assert formatted(Snapshot { text: "let x = \"unfinished" }).is_none()
+}
+
+test "definition skips comments and quoted declarations" {
+    let s = "// fn greet\n\"fn greet\"\nfn greet() {}\ngreet"
+    assert definition(s, s.len()) == .Some(26)
+    assert definition(s, 0).is_none()
+}
+
+test "explorer lists directories before regular files" {
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.with_prefix("aorta-files-")?
+        defer dir.close()?
+        std.sys.write_text(dir.join("a.blood")?, "namespace demo")?
+        std.sys.Fs.make_dir_all(dir.join("src")?)?
+        let .Some(entries) = directory(dir.path()) else { assert false; return }
+        assert entries.len() == 2
+        assert entries[0].name == "src" && entries[1].name == "a.blood"
+    }
+}
+
+test "hover resolves documented methods and current-buffer completions" {
+    let e = sample("/// Doubles a value.\n/// Kept in memory.\npub fn Value.double(n: u64) -> u64 { n * 2 }\nx.double(3)\ndou")
+    let info = Insight { symbols: declarations(e.doc.text) }
+    let call = e.doc.text.find("x.double")?
+    let help = info.help(e, call + 3)
+    assert help.contains("fn Value.double") && help.contains("Doubles a value.\nKept in memory.")
+    assert definition(e.doc.text, call + 3) == .Some(e.doc.text.find("double")?)
+    let items = complete(e.doc.text, e.doc.text.len(), info.symbols)
+    assert items.prefix == "dou" && items.matches[0] == "double"
+    assert complete("nam", 3, info.symbols).matches[0] == "namespace"
+    assert complete("name", 2, info.symbols).matches.is_empty()
+}
+
+test "compiler diagnostics mark the failing token and take priority over docs" {
+    let e = sample("namespace demo\nfn main() { let a: u64 = \"x\" }")
+    let message = "[check] rejected type_mismatch: expected u64 at main.blood:2:26 (expr 1)"
+    let pos = e.doc.text.find("\"x\"")?
+    assert diagnostic_offset(e.path, e.doc.text, message) == .Some(pos)
+    e.findings.push(message.clone())
+    let info = Insight {}
+    assert info.help(e, pos + 1) == message
+    assert info.help(e, pos + 3) == ""
+}
+
+test "compact findings navigate only the current file" {
+    let e = sample("fn f() {\n    bad\n}")
+    e.findings.push("main.blood:2:5: error")
+    e.findings.push("dep.blood:1:1: advice")
+    e.show_finding()
+    assert e.doc.at == 13
+    e.show_finding()
+    assert e.doc.at == 13 && e.finding == 0
+}

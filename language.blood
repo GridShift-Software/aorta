@@ -1,0 +1,131 @@
+namespace aorta
+
+fn word(c: u8) -> bool {
+    (c >= 97 && c <= 122) || (c >= 65 && c <= 90) || (c >= 48 && c <= 57) || c == 95
+}
+
+fn keyword(t: str) -> bool {
+    match t {
+        "namespace" | "fn" | "let" | "pub" | "priv" | "struct" | "enum" | "trait" | "impl" |
+        "if" | "else" | "match" | "return" | "while" | "for" | "in" | "loop" | "break" |
+        "continue" | "move" | "mut" | "needs" | "fails" | "provide" | "try" | "catch" |
+        "service" | "test" | "true" | "false" | "const" | "type" | "defer" | "errdefer" | "is" | "from" | "fail" | "view" | "extern" | "where" | "as" | "assert" | "requires" | "ensures" => true,
+        _ => false
+    }
+}
+
+// Skip quoted literals and line comments before interpreting braces or names.
+fn token_end(s: str, i: u64) -> u64 {
+    let c = s.byte(i)
+    let j = following(s, i)
+    if c == 47 && j < s.len() && s.byte(j) == 47 { return line_end(s, i) }
+    if c == 34 || c == 39 {
+        while j < s.len() {
+            let b = s.byte(j)
+            j = following(s, j)
+            if b == c { break }
+            if b == 92 && j < s.len() { j = following(s, j) }
+        }
+    } else if word(c) {
+        while j < s.len() && word(s.byte(j)) { j += 1 }
+    }
+    j
+}
+
+fn definition(s: str, at: u64) -> Option<u64> {
+    let symbols = declarations(s)
+    let .Some(symbol) = symbols.get_view(identifier(s, at)) else { return .None }
+    .Some(symbol.at)
+}
+
+// A conservative layout pass, not an AST printer. Refuse ambiguous multiline strings.
+fn formatted(doc: Snapshot) -> Option<Snapshot> {
+    let out = ""
+    if doc.text.contains("\"\"\"") { return .None }
+    let depth = 0u64
+    let start = 0u64
+    let cursor = 0u64
+    while start < doc.text.len() {
+        let end = line_end(doc.text, start)
+        let next = following(doc.text, end)
+        let raw = doc.text[start..end]
+        let line = raw.trim()
+        let indent = depth
+        if line.starts_with("}") && indent > 0 { indent -= 1 }
+        let i = 0u64
+        while i < line.len() {
+            let j = token_end(line, i)
+            let c = line.byte(i)
+            if (c == 34 || c == 39) && (j == i + 1 || line.byte(j - 1) != c) { return .None }
+            if c == 123 { depth += 1 }
+            if c == 125 && depth > 0 { depth -= 1 }
+            i = j
+        }
+        if !line.is_empty() {
+            if indent > 128 { return .None }
+            for _ in 0..indent { out.push("    ") }
+        }
+        if doc.at >= start && doc.at <= end {
+            let first = start + (raw.find(line) ?? 0)
+            cursor = out.len() + std.num.min(doc.at - std.num.min(first, doc.at), line.len())
+        }
+        out.push(line)
+        out.push(doc.text[end..next])
+        start = next
+    }
+    if !out.is_empty() && !out.ends_with("\n") { out.push(newline(doc.text)) }
+    if doc.at == doc.text.len() && doc.text.ends_with("\n") { cursor = out.len() }
+    .Some(Snapshot { text: out, at: cursor })
+}
+
+fn Editor.diagnose(mut e: Editor, verb: str) needs { std.sys.Process } {
+    if !e.exists || e.saved != e.doc.text { e.notice = "Save first (Ctrl-S)"; return }
+    let cmd = std.sys.command("blood")
+    // Launch from the document's directory, not the desktop launcher's cwd.
+    cmd.cwd = std.path.parent(e.path) ?? ""
+    let leaf = std.path.file_name(e.path) ?? { e.notice = "Invalid filename"; return }
+    cmd.args = [verb.clone(), "--no-color", "--format=compact", "./$leaf"]
+    cmd.timeout_ns = 15000000000
+    e.findings.clear()
+    e.finding = 0
+    let result = std.sys.Process.run_status(cmd) ?? { e.notice = "Could not run blood $verb"; return }
+    if result.timed_out { e.notice = "blood $verb timed out"; return }
+    let fallback: Vec<str> = []
+    for output in [result.stderr.clone(), result.stdout.clone()] {
+        for line in output.lines() {
+            let message = line.trim()
+            if message.is_empty() { continue }
+            if diagnostic_offset(e.path, e.doc.text, message).is_some() { e.findings.push(message.clone()) }
+            fallback.push(message)
+        }
+    }
+    if e.findings.is_empty() { e.findings = move fallback }
+    if e.findings.is_empty() {
+        e.notice = if result.status is .Code(0) { "$verb: clean" } else { "$verb failed" }
+    } else { e.show_finding() }
+}
+
+// Lint starts with path:line:column:, while check ends in 'at path:line:column (expr N)'.
+fn diagnostic_offset(path: str, text: str, message: str) -> Option<u64> {
+    let locations = message.split(" at ")
+    let location = if message.starts_with("[") { locations[locations.len() - 1].clone() } else { message.clone() }
+    let parts = location.split(":")
+    if parts.len() < 3 || parts[0].is_empty() { return .None }
+    let file = std.path.normalize(parts[0])
+    if file != path && !path.ends_with("/$file") { return .None }
+    let row = std.num.parse_u64(parts[1]) ?? { return .None }
+    let col = std.num.parse_u64(parts[2].split(" ")[0]) ?? { return .None }
+    if row == 0 || col == 0 { return .None }
+    let at = 0u64
+    for _ in 1u64..row { at = (text.find_from("\n", at) ?? { return .None }) + 1 }
+    let end = line_end(text, at)
+    .Some(text.floor_char_boundary(at + std.num.min(end - at, col - 1)))
+}
+
+fn Editor.show_finding(mut e: Editor) {
+    if e.findings.is_empty() { e.notice = "Ctrl-K check / Ctrl-L lint"; return }
+    let message = e.findings[e.finding].clone()
+    if diagnostic_offset(e.path, e.doc.text, message) is .Some(pos) { e.doc.at = pos }
+    e.notice = "${e.finding + 1}/${e.findings.len()} $message"
+    e.finding = (e.finding + 1) % e.findings.len()
+}

@@ -1,0 +1,50 @@
+namespace aorta
+
+fn Client.offline(mut c: Client, mut e: Editor) {
+    c.ready = false
+    c.opened = false
+    c.state = "LSP offline"
+    c.changed(mut e)
+}
+
+// One linear pipe owner per window. Same-project file changes reuse the process.
+fn service_turn(move process: Option<std.sys.IoChild>, mut c: Client, mut e: Editor, folder: str) -> Option<std.sys.IoChild> needs { std.sys.Process, std.sys.Fs } {
+    if c.restart || c.path != e.path || (e.path.is_empty() && folder != c.folder) {
+        c.close_document()
+        let root = if e.path.is_empty() { project(folder) }
+                   else if e.path.ends_with(".blood") { project(std.path.parent(e.path) ?? "") }
+                   else { "" }
+        if c.restart || root != c.root || (!root.is_empty() && process.is_none()) {
+            shutdown(move process, mut c.wire)
+            c = Client { root, path: e.path.clone(), folder: folder.clone() }
+            c.changed(mut e)
+            if c.root.is_empty() { return .None }
+            let .Some(child) = launch(c.root) else { c.offline(mut e); return .None }
+            c.initialize()
+            return .Some(move child)
+        }
+        c.folder = folder.clone()
+        c.path = e.path.clone()
+        c.changed(mut e)
+    }
+    let .Some(child) = move process else { return .None }
+    let now = std.perf.now_ns()
+    if c.ready && (!c.opened || c.save_pending || (c.due != 0 && now >= c.due)) { c.flush(e.doc.text) }
+    if c.opened && c.can_hover && c.hover_due != 0 && now >= c.hover_due && c.due == 0 && c.pointer >= 0 {
+        c.hover_due = 0
+        let at = byte_offset(e.doc.text, c.pointer)
+        if at < e.doc.text.len() && word(e.doc.text.byte(at)) {
+            c.hover_id = c.query("textDocument/hover", position(e.doc.text, at))
+        }
+    }
+    c.wire.pump(mut child)
+    while c.wire.next() is .Some(body) {
+        c.receive(mut e, body) ?? { c.wire.broken = true; break }
+    }
+    if c.wire.broken || (!c.ready && now > c.started + 10000000000) {
+        c.offline(mut e)
+        std.sys.IoChild.abort(move child)
+        return .None
+    }
+    .Some(move child)
+}

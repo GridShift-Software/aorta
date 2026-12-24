@@ -1,0 +1,55 @@
+namespace aorta
+
+fn load(path: str) -> Option<Editor> needs { std.sys.Fs } {
+    let exists = std.sys.Fs.exists(path) ?? { return .None }
+    let text = ""
+    if exists {
+        let stat = std.sys.Fs.lstat(path) ?? { return .None }
+        if stat.kind != .File { return .None }
+        text = std.sys.Fs.read_text(path) ?? { return .None }
+        if text.contains("\x00") { return .None }
+    }
+    .Some(Editor { path: path.clone(), saved: text.clone(), exists, doc: Snapshot { text } })
+}
+
+fn Editor.save(mut e: Editor) needs { std.sys.Fs, std.os.Libc } {
+    let .Some(disk) = load(e.path) else { e.notice = "Cannot verify file on disk"; return }
+    if disk.exists != e.exists || disk.saved != e.saved {
+        e.notice = "File changed on disk; save refused"
+        return
+    }
+    std.os.save_atomic(e.path, e.doc.text) ?? { e.notice = "Save failed; check disk"; return }
+    e.saved = e.doc.text.clone()
+    e.exists = true
+    e.notice = "Saved ${e.saved.len()} bytes"
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, std.os.Libc, Gtk } {
+        let args = std.os.args()
+        if args.len() > 1 {
+            std.sys.Stdio.eprintln("Usage: aorta [file.blood | directory]")
+            return 2
+        }
+        let editor = Editor { path: "", saved: "", exists: false, doc: Snapshot { text: "" } }
+        let folder = "."
+        if args.len() == 1 {
+            let path = args[0]
+            let is_dir = try { std.sys.Fs.lstat(path)?.kind == .Dir } catch { std.sys.IoError { .. } => false }
+            if is_dir { folder = path.clone() } else {
+                let .Some(file) = load(path) else {
+                    std.sys.Stdio.eprintln("Expected a regular UTF-8 text file or new path")
+                    return 1
+                }
+                editor = move file
+                editor.path = std.sys.Fs.resolve(path) ?? path.clone()
+                folder = std.path.parent(editor.path) ?? "."
+            }
+        }
+        if Gtk.init(0, 0) == 0 {
+            std.sys.Stdio.eprintln("Cannot open a graphical display")
+            return 1
+        }
+        desktop(mut editor, folder)
+    }
+}

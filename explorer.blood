@@ -1,0 +1,64 @@
+namespace aorta
+
+struct Explorer {
+    folder: str = "", list: u64 = 0, entries: Vec<std.sys.DirEntry> = []
+}
+
+fn directory(path: str) -> Option<Vec<std.sys.DirEntry>> needs { std.sys.Fs } {
+    let items = std.sys.Fs.list(path) ?? { return .None }
+    let sorted: Vec<std.sys.DirEntry> = []
+    for kind in [std.sys.FileKind.Dir, std.sys.FileKind.File] {
+        for item in items {
+            if item.kind == kind { sorted.push(item.clone()) }
+        }
+    }
+    .Some(sorted)
+}
+
+fn Explorer.browse(mut files: Explorer, d: Desktop, path: str, mut e: Editor) needs { Gtk, std.sys.Fs } {
+    let folder = std.sys.Fs.resolve(if path.is_empty() { "." } else { path.clone() }) ?? { e.notice = "Cannot resolve folder"; return }
+    let .Some(entries) = directory(folder) else { e.notice = "Cannot read $folder"; return }
+    if files.list != 0 { Gtk.destroy(files.list) }
+    files.folder = folder
+    files.entries = move entries
+    files.list = Gtk.list()
+    Gtk.name(files.list, c"files")
+    Gtk.pack(d.browser, files.list, 1, 1, 0)
+    let name = std.path.file_name(files.folder) ?? "/"
+    caption(d.folder, name)
+    provide { std.mem.Arena } {
+        Gtk.tip(d.folder, std.ffi.CStr.from_str(files.folder) ?? c"Folder")
+    }
+    for entry in files.entries {
+        let label = Gtk.label(c"")
+        Gtk.align(label, 0.0)
+        Gtk.ellipsis(label, 2)
+        let prefix = if entry.kind == .Dir { "▸   " } else if entry.name.ends_with(".blood") { "◇   " } else { "·    " }
+        caption(label, "$prefix${entry.name}")
+        if entry.kind == .Dir { Gtk.name(label, c"directory") }
+        if std.path.join(files.folder, entry.name) == e.path { Gtk.name(label, c"current") }
+        Gtk.add(files.list, label)
+    }
+    Gtk.show(files.list)
+}
+
+fn Explorer.pick(mut files: Explorer, d: Desktop, mut e: Editor) -> bool needs { Gtk, std.sys.Fs, std.os.Libc } {
+    if files.list == 0 { return false }
+    let row = Gtk.selected(files.list)
+    if row == 0 { return false }
+    let index = Gtk.row_index(row).to_u64()
+    Gtk.clear_selection(files.list)
+    let path = std.path.join(files.folder, files.entries[index].name)
+    if files.entries[index].kind == .Dir { files.browse(d, path, mut e) }
+    else if d.open_file(mut e, path) { files.browse(d, std.path.parent(path) ?? ".", mut e) }
+    true
+}
+
+fn Desktop.open_file(d: Desktop, mut e: Editor, path: str) -> bool needs { Gtk, std.sys.Fs, std.os.Libc } {
+    if path == e.path { return false }
+    if !d.confirm(mut e) { return false }
+    let .Some(file) = load(path) else { e.notice = "Expected a regular UTF-8 text file"; return false }
+    e = move file
+    d.display(e.doc, true)
+    true
+}

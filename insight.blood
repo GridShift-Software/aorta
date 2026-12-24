@@ -1,0 +1,155 @@
+namespace aorta
+
+struct Symbol { at: u64, help: str }
+struct Insight {
+    symbols: Map<str, Symbol> = Map.new(), last: i32 = -2
+}
+
+fn primitive(t: str) -> bool {
+    match t {
+        "str" | "bool" | "u8" | "u16" | "u32" | "u64" | "i8" | "i16" | "i32" | "i64" | "f32" | "f64" => true,
+        _ => false
+    }
+}
+
+fn builtin(t: str) -> str {
+    match t {
+        "fn" => "fn name(arg: Type) -> Result\nDeclares a function. Parameters borrow by default.",
+        "let" => "let name: Type = value\nBinds a local variable. The type can be inferred.",
+        "mut" => "Mutable borrow • lets the callee modify the caller’s value.",
+        "move" => "Transfers ownership to the receiver instead of borrowing.",
+        "needs" => "needs { Service }\nLists services a caller must provide.",
+        "provide" => "provide { Layer } { … }\nSupplies services within this block.",
+        "fails" => "fails { Error }\nDeclares failures the caller must handle or propagate.",
+        "match" => "match value { pattern => result, … }\nHandles every case of a value.",
+        "struct" => "struct Name { field: Type }\nDeclares a record with named fields.",
+        "enum" => "enum Name { First, Second }\nDeclares variants that can carry different values.",
+        "namespace" => "Sets the namespace for the declarations that follow.",
+        "pub" => "Exports this declaration from the package.",
+        "priv" => "Restricts access to this declaration.",
+        "return" => "Exits the current function with an optional result.",
+        "try" => "try { … } catch { Error { .. } => fallback }\nHandles failures raised by a fallible expression.",
+        "defer" => "Runs cleanup when the enclosing scope exits.",
+        "impl" => "Defines an implementation of a trait for a type.",
+        "trait" => "Declares the operations that implementing types must support.",
+        "loop" => "Repeats a block until break or return. A loop can carry state.",
+        "for" => "for item in items { … }\nIterates over a collection or range.",
+        "if" => "if condition { … } else { … }\nChooses between branches and can yield a value.",
+        "const" => "Declares a named constant.",
+        "test" => "Defines a test that runs with blood test.",
+        "str" => "UTF-8 string • len() and slice offsets count bytes, not characters.",
+        "bool" => "Boolean value • true or false.",
+        "Vec" => "Vec<T> • growable sequence of values of type T.",
+        "Map" => "Map<K, V> • associates keys with values in insertion order.",
+        "Option" => "Option<T> • .Some(value) or .None.",
+        "Result" => "Result<T, E> • .Ok(value) or .Err(error).",
+        _ => {
+            if primitive(t) {
+                let kind = if t.starts_with("i") { "signed integer" } else if t.starts_with("u") { "unsigned integer" } else { "floating point" }
+                return "${t[1..t.len()]}-bit $kind"
+            }
+            ""
+        }
+    }
+}
+
+fn identifier(s: str, at: u64) -> str {
+    let a = at
+    let b = at
+    while a > 0 && word(s.byte(a - 1)) { a -= 1 }
+    while b < s.len() && word(s.byte(b)) { b += 1 }
+    s[a..b].clone()
+}
+
+// Collect local declarations from the unsaved buffer, skipping comments and
+// quoted examples. Keep the final component of a qualified method name.
+fn declarations(s: str) -> Map<str, Symbol> {
+    let symbols = Map.new<str, Symbol>()
+    let i = 0u64
+    let docs = ""
+    while i < s.len() {
+        let j = token_end(s, i)
+        let t = s[i..j]
+        if t.starts_with("///") {
+            if docs.len() < 600 { docs.push("\n"); docs.push(t[3..t.len()].trim()) }
+        } else if t == "fn" || t == "let" || t == "const" || t == "type" || t == "struct" || t == "enum" || t == "trait" || t == "service" {
+            let a = j
+            while a < s.len() && (s.byte(a) == 32 || s.byte(a) == 9) { a += 1 }
+            let b = a
+            while b < s.len() && (word(s.byte(b)) || s.byte(b) == 46) {
+                if s.byte(b) == 46 { a = b + 1 }
+                b += 1
+            }
+            if a < b && !symbols.contains(s[a..b]) {
+                let end = line_end(s, b)
+                let signature = s[i..end].trim()
+                if signature.ends_with("{") { signature = signature[0..(signature.len() - 1)].trim() }
+                let help = "$signature$docs"
+                symbols.insert(s[a..b].clone(), Symbol { at: a, help })
+            }
+            docs = ""
+        } else if t != "pub" && t != "priv" && !t.trim().is_empty() { docs = "" }
+        i = j
+    }
+    symbols
+}
+
+fn Insight.help(info: Insight, e: Editor, at: u64) -> str {
+    for issue in e.live {
+        if at >= issue.start && at < issue.end { return issue.message.clone() }
+    }
+    for message in e.findings {
+        if diagnostic_offset(e.path, e.doc.text, message) is .Some(pos) {
+            if at >= pos && at < token_end_safe(e.doc.text, pos) { return message.clone() }
+        }
+    }
+    if at >= e.doc.text.len() || !word(e.doc.text.byte(at)) { return "" }
+    let name = identifier(e.doc.text, at)
+    if info.symbols.get_view(name) is .Some(symbol) { return symbol.help.clone() }
+    builtin(name)
+}
+
+fn token_end_safe(s: str, pos: u64) -> u64 {
+    if pos >= s.len() { s.len() } else { token_end(s, pos) }
+}
+
+fn Insight.hover(mut info: Insight, d: Desktop, e: Editor) needs { Gtk } {
+    let x = 0i32
+    let y = 0i32
+    let bx = 0i32
+    let by = 0i32
+    Gtk.pointer(d.view, mut x, mut y)
+    // GTK_TEXT_WINDOW_WIDGET coordinates include the gutter and scroll offset.
+    Gtk.coordinates(d.view, 1, x, y, mut bx, mut by)
+    let it = [0u64; 16]
+    let offset = if Gtk.hit(d.view, mut it, bx, by) != 0 { Gtk.offset(it) } else { -1i32 }
+    if offset == info.last { return }
+    info.last = offset
+    let help = if offset < 0 { "" }
+        else if Gtk.tagged(it, d.problem) == 0 && (Gtk.tagged(it, d.tags[1]) != 0 || Gtk.tagged(it, d.tags[2]) != 0) { "" }
+        else { info.help(e, byte_offset(e.doc.text, offset)) }
+    provide { std.mem.Arena } {
+        Gtk.tip(d.view, std.ffi.CStr.from_str(help) ?? c"")
+    }
+}
+
+fn Desktop.mark_findings(d: Desktop, e: Editor) needs { Gtk } {
+    let a = [0u64; 16]
+    let b = [0u64; 16]
+    Gtk.bounds(d.buf, mut a, mut b)
+    Gtk.remove(d.buf, d.problem, a, b)
+    for issue in e.live {
+        Gtk.at_offset(d.buf, mut a, scalars(e.doc.text[0..issue.start]))
+        Gtk.at_offset(d.buf, mut b, scalars(e.doc.text[0..issue.end]))
+        Gtk.apply(d.buf, d.problem, a, b)
+    }
+    for message in e.findings {
+        if diagnostic_offset(e.path, e.doc.text, message) is .Some(pos) {
+            let end = token_end_safe(e.doc.text, pos)
+            if pos == end { continue }
+            Gtk.at_offset(d.buf, mut a, scalars(e.doc.text[0..pos]))
+            Gtk.at_offset(d.buf, mut b, scalars(e.doc.text[0..end]))
+            Gtk.apply(d.buf, d.problem, a, b)
+        }
+    }
+}

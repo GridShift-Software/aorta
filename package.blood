@@ -1,0 +1,9 @@
+Package {
+    name: "aorta"
+    version: "0.2.0"
+    entry: "aorta.main"
+    ffi: .Some { value: Ffi {
+        symbols: ["gtk_*", "gdk_screen_get_default", "g_signal_connect_data", "g_timeout_add", "g_source_remove", "g_object_ref_sink", "g_object_unref", "g_free", "dlsym"]
+        linux: Link { libs: ["gtksourceview-4", "gtk-3", "gdk-3", "gobject-2.0", "glib-2.0", "dl"] }
+    } }
+}

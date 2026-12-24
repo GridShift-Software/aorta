@@ -1,0 +1,35 @@
+namespace aorta
+
+struct Snapshot { text: str, at: u64 = 0 }
+struct Editor {
+    path: str, saved: str, exists: bool, doc: Snapshot,
+    notice: str = "", findings: Vec<str> = [], finding: u64 = 0,
+    live: Vec<Issue> = [], live_index: u64 = 0
+}
+
+// GTK offsets count Unicode scalar values, including both halves of CRLF.
+fn byte_offset(s: str, offset: i32) -> u64 {
+    let byte = 0u64
+    for _ in 0i32..offset {
+        if byte == s.len() { break }
+        byte += 1
+        while !s.is_char_boundary(byte) { byte += 1 }
+    }
+    byte
+}
+
+// Blood's layout pass treats CRLF as one logical newline.
+fn following(s: str, i: u64) -> u64 {
+    if i == s.len() { return i }
+    if i + 1 < s.len() && s.byte(i) == 13 && s.byte(i + 1) == 10 { return i + 2 }
+    let j = i + 1
+    while !s.is_char_boundary(j) { j += 1 }
+    j
+}
+
+fn line_end(s: str, i: u64) -> u64 {
+    let j = s.find_from("\n", i) ?? s.len()
+    if j > i && j < s.len() && s.byte(j - 1) == 13 { j - 1 } else { j }
+}
+
+fn newline(s: str) -> str { if s.contains("\r\n") { "\r\n" } else { "\n" } }

@@ -1,0 +1,141 @@
+namespace aorta
+
+// Blood speaks JSON-RPC 2.0 over stdio. Lengths count bytes, not characters.
+struct Wire {
+    input: std.bytes.Bytes = std.bytes.Bytes.new(), output: std.bytes.Bytes = std.bytes.Bytes.new(),
+    broken: bool = false, seq: u64 = 0
+}
+
+fn Wire.frame(mut w: Wire, body: str) {
+    if w.output.len() + body.len() > 33554432 { w.broken = true; return }
+    w.output.push_str("Content-Length: ${body.len()}\r\n\r\n")
+    w.output.push_str(body)
+}
+
+fn Wire.notify(mut w: Wire, method: str, params: str) {
+    w.frame("{\"jsonrpc\":\"2.0\",\"method\":\"$method\",\"params\":$params}")
+}
+
+fn Wire.request(mut w: Wire, method: str, params: str) -> u64 {
+    w.seq += 1
+    let id = w.seq
+    w.frame("{\"jsonrpc\":\"2.0\",\"id\":$id,\"method\":\"$method\",\"params\":$params}")
+    id
+}
+
+fn Wire.next(mut w: Wire) -> Option<str> {
+    let n = w.input.len()
+    let end = std.bytes.find(w.input.view_of(), 0, n, "\r\n\r\n")
+    if end > 8192 { w.broken = true; return .None }
+    if end == n { return .None }
+    let header = std.text.from_utf8_slice(w.input.view_of()[0..end]) ?? { w.broken = true; return .None }
+    let len = 0u64
+    for line in header.split("\r\n") {
+        if line.starts_with("Content-Length:") {
+            len = std.num.parse_u64(line[15..line.len()].trim()) ?? 0
+        }
+    }
+    if len == 0 || len > 16777216 { w.broken = true; return .None }
+    let stop = end + 4 + len
+    if n < stop { return .None }
+    let body = std.text.from_utf8_slice(w.input.view_of()[(end + 4)..stop]) ?? { w.broken = true; return .None }
+    w.input.consume(stop)
+    .Some(body)
+}
+
+fn Wire.pump(mut w: Wire, mut child: std.sys.IoChild) {
+    // Bound work per GTK turn. Retain partial writes and incomplete frames.
+    for _ in 0u64..16 {
+        if w.output.is_empty() { break }
+        let sent = try { child.write_some(w.output.view_of())? } catch {
+            std.sys.IoError { kind: .WouldBlock, .. } => 0u64,
+            std.sys.IoError { .. } => { w.broken = true; return }
+        }
+        if sent == 0 { break }
+        w.output.consume(sent)
+    }
+    for _ in 0u64..16 {
+        let n = try { child.read_stdout_within(mut w.input, 0)? } catch {
+            std.sys.IoError { kind: .TimedOut, .. } => { return },
+            std.sys.IoError { .. } => { w.broken = true; return }
+        }
+        if n == 0 { w.broken = true; return }
+    }
+}
+
+fn launch(root: str) -> Option<std.sys.IoChild> needs { std.sys.Process } {
+    let cmd = std.sys.command("blood")
+    cmd.args = ["lsp"]
+    cmd.cwd = root.clone()
+    let opts = std.sys.SpawnOptions { stdin: .Pipe, stdout: .Capture, stderr: .Null, own_group: true, reset_sigpipe: true }
+    try { .Some(std.sys.spawn_io(cmd, opts)?) } catch { std.sys.IoError { .. } => .None }
+}
+
+fn shutdown(move process: Option<std.sys.IoChild>, mut wire: Wire) needs { std.sys.Process } {
+    let .Some(child) = move process else { return }
+    let id = wire.request("shutdown", "null")
+    let deadline = std.perf.now_ns() + 350000000
+    while !wire.broken && std.perf.now_ns() < deadline {
+        wire.pump(mut child)
+        if wire.next() is .Some(body) {
+            let response = std.json.Cursor.new(body)
+            if (response.u64_or("id", 0) ?? 0) == id {
+                wire.notify("exit", "null")
+                wire.pump(mut child)
+                child.close_stdin()
+                if (child.wait_within(150000000) ?? .None).is_some() {
+                    let _ = std.sys.IoChild.close_exit(move child) ?? .Unknown
+                    return
+                }
+                break
+            }
+        } else {
+            let _ = child.read_stdout_within(mut wire.input, 5000000) ?? 0
+        }
+    }
+    std.sys.IoChild.abort(move child)
+}
+
+fn file_uri(path: str) -> str {
+    let uri = "file://"
+    std.enc.push_percent_bytes(mut uri, path, .Path)
+    uri
+}
+
+fn local_path(uri: str) -> Option<str> {
+    if !uri.starts_with("file:///") { return .None }
+    let path = ""
+    std.enc.push_percent_decode(mut path, uri[7..uri.len()]) ?? { return .None }
+    if path.contains("\x00") { return .None }
+    .Some(path)
+}
+
+@derive(Copy, Eq)
+struct Position { line: u64, character: u64 }
+
+fn position(s: str, at: u64) -> Position {
+    let line = 0u64
+    let character = 0u64
+    for c in s[0..at].chars() {
+        if c == 10 { line += 1; character = 0 }
+        else if c != 13 { character += if c > 65535 { 2u64 } else { 1u64 } }
+    }
+    Position { line, character }
+}
+
+fn Position.byte(p: Position, s: str) -> u64 {
+    let at = 0u64
+    for _ in 0u64..p.line { at = (s.find_from("\n", at) ?? { return s.len() }) + 1 }
+    let units = 0u64
+    while at < s.len() && units < p.character && s.byte(at) != 10 && s.byte(at) != 13 {
+        let size = std.text.decode_char(s, at).len
+        units += if size == 4 { 2u64 } else { 1u64 }
+        if units > p.character { break }
+        at += size
+    }
+    at
+}
+
+fn read_position(c: std.json.Cursor) -> Position fails { std.json.Bad } {
+    Position { line: c.field("line")?.as_u64()?, character: c.field("character")?.as_u64()? }
+}

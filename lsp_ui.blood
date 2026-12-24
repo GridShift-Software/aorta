@@ -1,0 +1,131 @@
+namespace aorta
+
+struct Panel {
+    list: u64 = 0, query: str = "", due: u64 = 0, state: str = "",
+    rows: Vec<Location> = [], folded: bool = false
+}
+
+fn Panel.update(mut panel: Panel, d: Desktop, mut c: Client, e: Editor) needs { Gtk } {
+    let now = std.perf.now_ns()
+    let text = Gtk.query(d.search).to_str() ?? ""
+    if text != panel.query {
+        panel.query = text
+        panel.due = now + 140000000
+        c.search_id = 0
+        c.matches.clear()
+        c.symbols_changed = true
+    }
+    if c.state != panel.state || c.diagnostics_changed {
+        if c.state != panel.state { c.symbols_changed = true }
+        panel.state = c.state.clone()
+        let state = if !e.live.is_empty() { "${c.state}  •  ${e.live.len()} issues" } else { c.state.clone() }
+        provide { std.mem.Arena } {
+            Gtk.button_text(d.server, std.ffi.CStr.from_str(state) ?? c"Local")
+        }
+        if c.ready && !panel.query.is_empty() && c.search_id == 0 { panel.due = now + 140000000 }
+    }
+    if panel.due != 0 && now >= panel.due {
+        panel.due = 0
+        c.search(panel.query)
+    }
+    if c.symbols_changed {
+        c.symbols_changed = false
+        if panel.list != 0 { Gtk.destroy(panel.list) }
+        panel.list = Gtk.list()
+        Gtk.name(panel.list, c"symbols")
+        Gtk.pack(d.results, panel.list, 1, 1, 0)
+        panel.rows = if panel.query.is_empty() { c.outline.clone() } else { c.matches.clone() }
+        if panel.rows.is_empty() {
+            let label = if !c.ready { Gtk.label(c"Local tools only") }
+                else if !c.opened { Gtk.label(c"Open a Blood source file") }
+                else if !panel.query.is_empty() { Gtk.label(c"No matching symbols") }
+                else { Gtk.label(c"No document symbols") }
+            Gtk.add(panel.list, label)
+        }
+        for target in panel.rows {
+            let label = Gtk.label(c"")
+            Gtk.align(label, 0.0)
+            Gtk.ellipsis(label, 3)
+            caption(label, "${target.pos.line + 1}   ${target.name}")
+            provide { std.mem.Arena } {
+                Gtk.tip(label, std.ffi.CStr.from_str("${target.name}  —  ${target.path}:${target.pos.line + 1}") ?? c"Symbol")
+            }
+            Gtk.add(panel.list, label)
+        }
+        Gtk.show(panel.list)
+    }
+    if panel.list != 0 {
+        let row = Gtk.selected(panel.list)
+        if row != 0 {
+            let index = Gtk.row_index(row).to_u64()
+            Gtk.clear_selection(panel.list)
+            if index < panel.rows.len() { c.destination = .Some(panel.rows[index].clone()) }
+        }
+    }
+}
+
+fn Desktop.navigate(d: Desktop, mut e: Editor, mut files: Explorer, target: Location) needs { Gtk, std.sys.Fs, std.os.Libc } {
+    if target.path.is_empty() { e.notice = "Definition is not a local file"; return }
+    if target.path != e.path {
+        if !(std.sys.Fs.exists(target.path) ?? false) { e.notice = "Definition source unavailable"; return }
+        if !d.open_file(mut e, target.path) { return }
+        files.browse(d, std.path.parent(e.path) ?? ".", mut e)
+    }
+    e.doc.at = target.pos.byte(e.doc.text)
+    e.notice = "${std.path.file_name(e.path) ?? e.path.clone()}:${target.pos.line + 1}"
+    d.jump(e.doc)
+    Gtk.focus(d.view)
+}
+
+fn Panel.unfold(mut panel: Panel, d: Desktop) needs { Gtk } {
+    if !panel.folded { return }
+    let a = [0u64; 16]
+    let b = [0u64; 16]
+    Gtk.bounds(d.buf, mut a, mut b)
+    Gtk.remove(d.buf, d.invisible, a, b)
+    panel.folded = false
+}
+
+fn Panel.toggle(mut panel: Panel, d: Desktop, c: Client, mut e: Editor) needs { Gtk } {
+    if panel.folded { panel.unfold(d); e.notice = "Unfolded"; return }
+    let line = position(e.doc.text, e.doc.at).line
+    let best: Option<Fold> = .None
+    for fold in c.folds {
+        if fold.first > line || fold.last < line { continue }
+        if best is .Some(old) { if old.last - old.first <= fold.last - fold.first { continue } }
+        best = .Some(fold)
+    }
+    let .Some(range) = best else { e.notice = "No server folding range here"; return }
+    let header = Position { line: range.first, character: 0 }.byte(e.doc.text)
+    let last = Position { line: range.last, character: 0 }.byte(e.doc.text)
+    let start = line_end(e.doc.text, header)
+    let end = line_end(e.doc.text, last)
+    if start >= end { return }
+    let a = [0u64; 16]
+    let b = [0u64; 16]
+    Gtk.at_offset(d.buf, mut a, scalars(e.doc.text[0..start]))
+    Gtk.at_offset(d.buf, mut b, scalars(e.doc.text[0..end]))
+    e.doc.at = header
+    d.jump(e.doc)
+    Gtk.apply(d.buf, d.invisible, a, b)
+    panel.folded = true
+    e.notice = "Folded lines ${range.first + 2}–${range.last + 1}  •  Ctrl+E to expand"
+}
+
+fn Client.update_tip(mut c: Client, d: Desktop, info: Insight) needs { Gtk } {
+    if c.pointer != info.last {
+        c.pointer = info.last
+        c.hover_id = 0
+        c.tip = ""
+        c.hover_due = std.perf.now_ns() + 220000000
+    }
+    if c.tip.is_empty() || c.pointer < 0 { return }
+    let it = [0u64; 16]
+    Gtk.at_offset(d.buf, mut it, c.pointer)
+    if Gtk.tagged(it, d.problem) == 0 && Gtk.tagged(it, d.tags[1]) == 0 && Gtk.tagged(it, d.tags[2]) == 0 {
+        provide { std.mem.Arena } {
+            Gtk.tip(d.view, std.ffi.CStr.from_str(c.tip) ?? c"")
+        }
+    }
+    c.tip = ""
+}
