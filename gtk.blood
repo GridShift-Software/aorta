@@ -43,8 +43,8 @@ extern service Gtk {
     fn center(w: u64, position: i32) = "gtk_window_set_position";
     fn sensitive(w: u64, enabled: i32) = "gtk_widget_set_sensitive";
     fn entry_value(entry: u64, text: std.ffi.CStr) = "gtk_entry_set_text";
-    fn activates_default(entry: u64, enabled: i32) = "gtk_entry_set_activates_default";
-    fn default_response(dialog: u64, id: i32) = "gtk_dialog_set_default_response";
+    fn center_widget(box: u64, widget: u64) = "gtk_box_set_center_widget";
+    fn select_text(entry: u64, start: i32, end: i32) = "gtk_editable_select_region";
     fn search_box() -> u64 = "gtk_search_entry_new";
     fn placeholder(entry: u64, text: std.ffi.CStr) = "gtk_entry_set_placeholder_text";
     fn query(entry: u64) -> std.ffi.CStr = "gtk_entry_get_text";

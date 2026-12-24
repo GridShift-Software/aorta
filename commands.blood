@@ -54,12 +54,8 @@ fn menus(bar: u64, group: u64) -> Vec<Tool> needs { Gtk } {
     command(mut tools, bar, view, group, .PrevTab, c"Previous Tab", "Ctrl+Page Up", 65365, 4)
     command(mut tools, bar, view, group, .Up, c"Parent Directory", "Ctrl+Up", 65362, 4)
     command(mut tools, bar, view, group, .Refresh, c"Refresh Explorer", "Ctrl+R", 'r', 4)
-    let button = Gtk.button(c"Command Palette    Ctrl+Shift+P")
-    Gtk.pack(bar, Gtk.label(c""), 1, 1, 0)
-    Gtk.pack(bar, button, 0, 0, 0)
-    Gtk.shortcut(button, c"clicked", group, 'p', 5, 0)
-    Gtk.shortcut(button, c"clicked", group, 65470, 0, 0)
-    tools.push(Tool { button, action: .Palette, name: "Command Palette", keys: "Ctrl+Shift+P" })
+    command(mut tools, bar, view, group, .Palette, c"Command Palette…", "Ctrl+Shift+P", 'p', 5)
+    Gtk.shortcut(tools[tools.len() - 1].item, c"activate", group, 65470, 0, 0)
     tools
 }
 

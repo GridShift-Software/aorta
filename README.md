@@ -17,7 +17,9 @@ Aorta is a **multi-language desktop code editor written in Blood**. All applicat
 
 Open files from **Explorer** or **File → Open File**. Each tab retains its own edits, selection, scroll position and undo history. Reopening a file selects the existing tab. A **+** indicates a new file; a **●** replaces the close icon when there are unsaved edits. Click the dot or × to close. Aorta checks for changes on disk before saving and prompts before closing unsaved tabs.
 
-Use **File**, **Code** and **View**, or open the **command palette** with Ctrl+Shift+P or F1. Type part of a command, move with ↑/↓, then press Enter. Esc cancels.
+Click **Search in file** at the top center or press Ctrl+F. Matches are selected as you type. Enter or F3 advances to the next match, wrapping at the end. Esc returns focus to the editor.
+
+Open **View → Command Palette** with Ctrl+Shift+P or F1. Type part of a command, move with ↑/↓, then press Enter. Esc cancels.
 
 ### Language support
 

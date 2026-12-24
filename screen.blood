@@ -2,7 +2,7 @@ namespace aorta
 
 struct Desktop {
     window: u64, book: u64, prev: u64, next: u64, active: u64 = 0, tabs: Vec<Tab>, page: Page, changed: u64,
-    find_text: str = "", status: u64, position: u64, tools: Vec<Tool>, mode: u64,
+    find_bar: u64, find_changed: u64, find_exit: u64, status: u64, position: u64, tools: Vec<Tool>, mode: u64,
     server: u64, search: u64, results: u64, symbol_pane: u64,
     folder: u64, browser: u64, suggestions: u64, choices: Vec<u64>
 }
@@ -19,6 +19,7 @@ fn theme() needs { Gtk } {
     css.push("#suggestions { background: #20232f; color: #a4aec5; font-size: 12px; padding: 4px; } #suggestions button { color: #92e1dc; background: #2b3445; box-shadow: none; border: none; text-shadow: none; padding: 2px 8px; font: 13px monospace; } #suggestions button:hover { background: #444e67; }")
     css.push("#tools { padding: 2px 10px; border-bottom: 1px solid #333643; } #brand { color: #ff7891; font-weight: 900; letter-spacing: 2px; padding: 0 14px 0 4px; }")
     css.push("menubar, menubar > menuitem { background: transparent; color: #ccd1df; } menu { background: #222532; color: #dbe0ec; padding: 4px; } menuitem { padding: 5px 10px; } menuitem:hover, menubar > menuitem:hover { background: #373c50; }")
+    css.push("#find { min-height: 24px; padding: 1px 9px; margin: 2px 0; background: #11131b; color: #e2e4ef; border: 1px solid #373c4d; border-radius: 7px; box-shadow: none; caret-color: #ff819d; } #find:focus { border-color: #ce607e; }")
     css.push("#tools button, #tabs button, #palette button { background: none; border: none; box-shadow: none; text-shadow: none; padding: 2px 5px; min-height: 16px; min-width: 12px; color: #a7aec3; } #tools button:hover, #tabs button:hover { background: #353948; color: white; }")
     css.push("#tabs { border: 0; } #tabs header { background: #181b26; border: none; } #tabs tab { background: #191c26; color: #a8aec0; padding: 4px 8px 4px 13px; margin: 0; border: none; border-right: 1px solid #292c39; box-shadow: none; }")
     css.push("#tabs tab:checked { background: #11131b; color: #fafaff; box-shadow: inset 0 2px #e05476; } #tabs tab:hover { color: white; } #tabs #dirty, #blood { color: #ff819d; } #lang { color: #8fc9ee; } #fresh { color: #8ad9bd; }")
@@ -51,9 +52,26 @@ fn build_window() -> Desktop needs { Gtk } {
     Gtk.bind(window, group)
     defer Gtk.unref(group)
     let tools = menus(bar, group)
+    let find_bar = Gtk.search_box()
+    Gtk.name(find_bar, c"find")
+    Gtk.placeholder(find_bar, c"Search in file")
+    Gtk.tip(find_bar, c"Ctrl+F to search · Enter for next · Esc to return to the editor")
+    Gtk.request(find_bar, 340, -1)
+    Gtk.center_widget(bar, find_bar)
+    let find_changed = Gtk.label(c"")
+    let find_exit = Gtk.button(c"")
+    for flag in [find_changed, find_exit] {
+        Gtk.no_show(flag, 1)
+        Gtk.pack(bar, flag, 0, 0, 0)
+    }
+    let _ = Gtk.connect(find_bar, c"changed", Gtk.symbol(0, c"gtk_widget_show"), find_changed, 0, 2)
+    let _ = Gtk.connect(find_bar, c"stop-search", Gtk.symbol(0, c"gtk_button_clicked"), find_exit, 0, 2)
     let prev = 0u64
     let next = 0u64
     for tool in tools {
+        if tool.action == .FindNext {
+            let _ = Gtk.connect(find_bar, c"activate", Gtk.symbol(0, c"gtk_button_clicked"), tool.button, 0, 2)
+        }
         if tool.action == .PrevTab { prev = tool.button }
         if tool.action == .NextTab { next = tool.button }
     }
@@ -127,7 +145,7 @@ fn build_window() -> Desktop needs { Gtk } {
     Gtk.name(position, c"position")
     Gtk.pack(foot, position, 0, 0, 0)
     let _ = Gtk.connect(window, c"delete-event", Gtk.symbol(0, c"gtk_widget_hide_on_delete"), 0, 0, 0)
-    Desktop { window, book, prev, next, page, tabs, changed, position, status, tools, folder, browser, suggestions, choices, server, search, results, symbol_pane, mode }
+    Desktop { window, book, prev, next, find_bar, find_changed, find_exit, page, tabs, changed, position, status, tools, folder, browser, suggestions, choices, server, search, results, symbol_pane, mode }
 }
 
 fn caption(label: u64, text: str) needs { Gtk } {

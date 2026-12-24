@@ -137,7 +137,8 @@ fn Desktop.dispatch(mut d: Desktop, mut e: Editor, mut files: Explorer, mut c: C
     if action != .Fold { panel.unfold(d) }
     match action {
         .Palette => {},
-        .Find | .FindNext => d.find(mut e, action == .Find),
+        .Find => d.focus_search(),
+        .FindNext => d.find(mut e, false),
         .Comment => d.toggle_comment(mut e),
         .New => d.add_tab(mut e, empty_document()),
         .Close => { let current = d.active; d.close_tab(mut e, current) },
@@ -285,6 +286,13 @@ fn desktop(mut e: Editor, folder: str, move extra: Vec<Editor>) -> u8 needs { Gt
             last = offset
         }
         if items.accept(d) { continue }
+        if pressed(d.find_exit) { Gtk.focus(d.page.view) }
+        if Gtk.visible(d.find_changed) != 0 {
+            Gtk.hide(d.find_changed)
+            panel.unfold(d)
+            d.find(mut e, true)
+            d.refresh(e)
+        }
         let action: Option<Action> = .None
         if Gtk.visible(d.window) == 0 { Gtk.show(d.window); action = .Some(.Quit) }
         for t in d.tools {
@@ -297,7 +305,7 @@ fn desktop(mut e: Editor, folder: str, move extra: Vec<Editor>) -> u8 needs { Gt
             if !d.dispatch(mut e, mut files, mut c, mut panel, command) { return 0 }
             files.mark(e.path)
             d.refresh(e)
-            Gtk.focus(d.page.view)
+            if command != .Find && command != .FindNext { Gtk.focus(d.page.view) }
         }
         let _ = Gtk.step(1)
     }

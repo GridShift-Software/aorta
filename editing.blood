@@ -1,35 +1,27 @@
 namespace aorta
 
-fn Desktop.find(mut d: Desktop, mut e: Editor, prompt: bool) needs { Gtk } {
-    if prompt || d.find_text.is_empty() {
-        let dialog = Gtk.dialog()
-        defer Gtk.destroy(dialog)
-        Gtk.title(dialog, c"Find in File")
-        Gtk.transient(dialog, d.window)
-        Gtk.size(dialog, 410, -1)
-        let input = Gtk.search_box()
-        Gtk.placeholder(input, c"Find in current file")
-        Gtk.pack(Gtk.content(dialog), input, 0, 1, 8)
-        let _ = Gtk.action(dialog, c"Cancel", 0)
-        let _ = Gtk.action(dialog, c"Find", 1)
-        Gtk.default_response(dialog, 1)
-        Gtk.activates_default(input, 1)
-        provide { std.mem.Arena } {
-            Gtk.entry_value(input, std.ffi.CStr.from_str(d.find_text) ?? c"")
-        }
-        Gtk.show(dialog)
-        Gtk.focus(input)
-        if Gtk.run(dialog) != 1 { return }
-        d.find_text = Gtk.query(input).to_str() ?? ""
+fn Desktop.focus_search(d: Desktop) needs { Gtk } {
+    Gtk.focus(d.find_bar)
+    Gtk.select_text(d.find_bar, 0, -1)
+}
+
+fn Desktop.find(d: Desktop, mut e: Editor, incremental: bool) needs { Gtk } {
+    let text = Gtk.query(d.find_bar).to_str() ?? ""
+    if text.is_empty() {
+        if !incremental { d.focus_search() }
+        e.notice = ""
+        return
     }
-    if d.find_text.is_empty() { return }
     let buf = d.page.buf
     let it = [0u64; 16]
     let a = [0u64; 16]
     let b = [0u64; 16]
-    Gtk.at_mark(buf, mut it, Gtk.caret(buf))
+    // Refine the current match while typing; advance past it on Enter or F3.
+    if !incremental || Gtk.selection(buf, mut it, mut b) == 0 {
+        Gtk.at_mark(buf, mut it, Gtk.caret(buf))
+    }
     provide { std.mem.Arena } {
-        let query = std.ffi.CStr.from_str(d.find_text) ?? { return }
+        let query = std.ffi.CStr.from_str(text) ?? { return }
         // GTK_TEXT_SEARCH_CASE_INSENSITIVE; wrap once from the document start.
         if Gtk.find(it, query, 4, mut a, mut b, 0) == 0 {
             Gtk.at_offset(buf, mut it, 0)
@@ -38,7 +30,7 @@ fn Desktop.find(mut d: Desktop, mut e: Editor, prompt: bool) needs { Gtk } {
     }
     Gtk.select_range(buf, b, a)
     Gtk.reveal(d.page.view, Gtk.caret(buf))
-    e.notice = "Find: ${d.find_text}    /    F3 for next"
+    e.notice = "Find: ${text}    /    Enter or F3 for next"
 }
 
 fn comment_prefix(buf: u64, path: str) -> str needs { Gtk } {
