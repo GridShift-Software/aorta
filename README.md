@@ -60,6 +60,17 @@ glib=$(nix-build '<nixpkgs>' --no-out-link -A glib.out)
 export NIX_LDFLAGS="-L$sourceview/lib -rpath $sourceview/lib:$gtk/lib:$glib/lib"
 ```
 
+### Desktop launcher
+
+The window uses the standalone A monogram. To install the launcher and icon for your user after building, make sure `~/.local/bin` is on your desktop session’s PATH, then run:
+
+```sh
+install -Dm755 aorta ~/.local/bin/aorta
+install -Dm644 assets/aorta-icon.svg ~/.local/share/icons/hicolor/scalable/apps/aorta.svg
+install -Dm644 assets/aorta-128.png ~/.local/share/icons/hicolor/128x128/apps/aorta.png
+install -Dm644 assets/aorta.desktop ~/.local/share/applications/aorta.desktop
+```
+
 The integration test starts a real `blood lsp` in a temporary package. The native widget test exercises formatting and undo when a graphical display is available. Use Xvfb for headless verification; without a display the widget test returns early. Set `BLOOD_NO_VERDICT_CACHE=1` to force a fresh run.
 
 ## Design and limits

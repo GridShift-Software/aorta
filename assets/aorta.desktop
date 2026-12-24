@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Aorta
+GenericName=Code Editor
+Comment=Edit Blood source files
+Exec=aorta %f
+Icon=aorta
+Terminal=false
+Categories=Development;TextEditor;
+StartupWMClass=Aorta
