@@ -28,8 +28,6 @@ fn set_mode(buf: u64, path: str) needs { Gtk } {
         }
     }
     Gtk.set_language(buf, language)
-    let scheme = Gtk.scheme(Gtk.schemes(), c"oblivion")
-    if scheme != 0 { Gtk.apply_scheme(buf, scheme) }
 }
 
 fn language_name(buf: u64, path: str) -> str needs { Gtk } {

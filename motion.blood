@@ -1,0 +1,253 @@
+namespace aorta
+
+// Draw directly into GTK's clipped Cairo context. All time is monotonic, so
+// hiding or resizing the window never builds up a backlog of animation work.
+fn drawing(kind: u64, width: i32, height: i32) -> u64 needs { Gtk } {
+    let w = Gtk.canvas()
+    Gtk.request(w, width, height)
+    let _ = Gtk.on_draw(w, c"draw", Gtk.draw_callback(), kind, 0, 0)
+    w
+}
+
+fn welcome_margin(h: i32) -> i32 {
+    std.num.clamp(h - 276, 0, 378)
+}
+
+fn phase(t: f64) -> f64 { t - std.f64.floor(t) }
+
+fn peak(t: f64, width: f64) -> f64 {
+    let k = std.num.max(0.0, 1.0 - std.f64.abs(t) / width)
+    k * k * (3.0 - 2.0 * k)
+}
+
+fn heartbeat(t: f64) -> f64 {
+    let p = phase(t)
+    peak(p - 0.14, 0.13) + 0.53 * peak(p - 0.35, 0.11)
+}
+
+// Stable across frames and independent of document contents.
+fn scatter(index: u64) -> f64 {
+    let x = (index * 7919 + 883) % 104729
+    ((x * x + x * 199) % 65537).to_f64() / 65537.0
+}
+
+fn ink(cr: u64, theme: u64, alpha: f64) needs { Gtk } {
+    if theme == 2 { Gtk.rgba(cr, 0.10, 0.06, 0.07, alpha) }
+    else { Gtk.rgba(cr, 0.97, 0.95, 0.93, alpha) }
+}
+
+fn red(cr: u64, theme: u64, alpha: f64) needs { Gtk } {
+    if theme == 2 { Gtk.rgba(cr, 0.72, 0.02, 0.13, alpha) }
+    else { Gtk.rgba(cr, 1.0, 0.07, 0.20, alpha) }
+}
+
+priv fn stamp(cr: u64, image: u64, x: f64, y: f64, width: f64, paper: bool, logo: bool) needs { Gtk } {
+    if image == 0 { return }
+    let size = Gtk.image_width(image).to_f64()
+    let h = Gtk.image_height(image).to_f64()
+    Gtk.save_context(cr)
+    Gtk.translate(cr, x, y)
+    Gtk.scale(cr, width / size, width / size)
+    Gtk.rect(cr, -size * 0.5, -h * 0.5, size, h)
+    Gtk.clip(cr)
+    if paper {
+        Gtk.group(cr)
+        Gtk.rgba(cr, 1.0, 1.0, 1.0, 1.0)
+        Gtk.paint(cr)
+    }
+    Gtk.surface(cr, image, -size * 0.5, -h * 0.5)
+    // Screen removes the black plate. On Bone, use difference and return
+    // the inverted illustration's hue to crimson, keeping the paper intact.
+    if !logo { Gtk.blend(cr, if paper { 23 } else { 15 }) }
+    Gtk.paint(cr)
+    if paper {
+        Gtk.blend(cr, 25)
+        red(cr, 2, 1.0)
+        Gtk.paint(cr)
+        Gtk.end_group(cr)
+        Gtk.blend(cr, 14)
+        Gtk.paint(cr)
+    }
+    Gtk.restore(cr)
+}
+
+fn ecg(cr: u64, width: f64, y: f64, size: f64, t: f64, theme: u64) needs { Gtk } {
+    let xs = [0.0f64, 0.18, 0.24, 0.28, 0.36, 0.40, 0.46, 0.51, 0.56, 0.64, 0.72, 0.78, 1.0]
+    let ys = [0.0f64, 0.0, -0.18, 0.0, 0.0, 0.3, -1.0, 0.64, 0.0, 0.0, -0.23, 0.0, 0.0]
+    Gtk.pen(cr, 1.4)
+    for i in 1u64..xs.len() {
+        let light = peak(phase(t) - xs[i], 0.3)
+        red(cr, theme, 0.6 + light * 0.4)
+        Gtk.start(cr, width * xs[i - 1], y + size * ys[i - 1])
+        Gtk.line_to(cr, width * xs[i], y + size * ys[i])
+        Gtk.stroke(cr)
+    }
+}
+
+fn vessel_y(u: f64, branch: f64, side: f64, time: f64) -> f64 {
+    let split = std.num.max(0.0, u - 0.18)
+    let curl = std.f64.sin(u * 7.0 + side * 1.8 + time * 0.8)
+    let fork = std.f64.sin(split * 5.0 + branch * 1.7 + time * 0.5)
+    0.056 * curl + split * (branch * 0.175 + fork * 0.094)
+}
+
+// A bundle of capillaries leaves each side of the heart. The short trails and
+// bright front run along the same curves as the underlying filaments.
+fn vessels(cr: u64, width: f64, y: f64, size: f64, time: f64, theme: u64, intense: bool) needs { Gtk } {
+    let mid = width / 2.0
+    let travel = phase(time * (if intense { 1.26 } else { 0.69 }))
+    for side in [-1.0f64, 1.0f64] {
+        let radius = size * (if side < 0.0 { 0.29 } else { 0.245 })
+        let reach = mid - radius
+        let center = y - size * (if side < 0.0 { 0.124 } else { 0.185 })
+        for i in 0u64..7 {
+            let branch = i.to_f64() - 3.0
+            let anchor = center + branch * size * 0.028
+            for j in 0u64..3 {
+                let offset = j.to_f64() - 1.0
+                let artery = j == 1 && i % 3 == 0
+                if artery { red(cr, theme, if intense { 0.93 } else { 0.72 }) }
+                else { ink(cr, theme, if j == 1 { 0.27 } else { 0.12 }) }
+                Gtk.pen(cr, if artery { 1.5 } else { 0.64 })
+                for k in 0u64..33 {
+                    let u = k.to_f64() / 32.0
+                    let x = mid + side * (radius + reach * u)
+                    let p = anchor + size * vessel_y(u, branch, side, time)
+                    let v = p + offset * (4.0 + 5.0 * std.f64.sin(u * 13.0 + branch))
+                    if k == 0 { Gtk.start(cr, x, v) } else { Gtk.line_to(cr, x, v) }
+                }
+                Gtk.stroke(cr)
+            }
+            let count = if intense { 48u64 } else { 24u64 }
+            for k in 0u64..count {
+                let seed = k + i * 113 + if side < 0.0 { 907 } else { 0 }
+                let u = phase(scatter(seed) + time * (0.09 + 0.24 * scatter(seed + 72)))
+                let front = peak(u - travel, 0.19)
+                let x = mid + side * (radius + reach * u)
+                let jitter = (scatter(seed + 156) - 0.5) * (9.0 + 27.0 * u)
+                let p = anchor + size * vessel_y(u, branch, side, time) + jitter
+                let dx = side * (1.0 + scatter(seed + 92) * 7.0 + front * 9.0)
+                let dy = size * (vessel_y(u + 0.015, branch, side, time) - vessel_y(u, branch, side, time))
+                if k % 3 == 0 || front > 0.58 { red(cr, theme, 0.6 + front * 0.4) }
+                else { ink(cr, theme, 0.25 + 0.52 * scatter(seed + 88)) }
+                Gtk.pen(cr, 0.7 + front * 0.85)
+                Gtk.start(cr, x, p)
+                Gtk.line_to(cr, x + dx, p + dy)
+                Gtk.stroke(cr)
+            }
+        }
+    }
+}
+
+fn rain(cr: u64, w: f64, h: f64, time: f64, power: f64, theme: u64, welcome: bool) needs { Gtk } {
+    let drops = if w < 300.0 { 60u64 } else { 310u64 }
+    for i in 0u64..drops {
+        let u = scatter(i)
+        let x = u * w
+        let speed = 0.23 + scatter(i + 340) * 0.88
+        let t = phase(scatter(i + 727) + time * speed)
+        let y = t * (h + 80.0)
+        let length = 4.0 + speed * speed * 55.0
+        let strength = if welcome {
+            if u > 0.27 && u < 0.73 && y > h * 0.49 { 0.11 } else { 0.75 }
+        } else {
+            // Keep motion at the margins. Even long lines remain legible.
+            if u > 0.71 { 0.10 + (u - 0.71) * 2.4 }
+            else if u < 0.035 { 0.23 } else { 0.048 }
+        }
+        let alpha = strength * (0.48 + speed * 0.5 + power * 0.37)
+        red(cr, theme, alpha * 0.26)
+        Gtk.rect(cr, x, y - length, 0.75 + speed, length)
+        Gtk.fill(cr)
+        red(cr, theme, alpha)
+        Gtk.rect(cr, x, y - length * 0.24, 0.95 + speed, length * 0.24)
+        Gtk.rect(cr, x - 0.6, y - 3.0, 2.0 + speed, 3.0)
+        Gtk.fill(cr)
+    }
+    if power > 0.0 {
+        for i in 0u64..70 {
+            let flight = 1.0 - power
+            let x = w - flight * scatter(i) * 200.0
+            let y = h * scatter(i + 353) + flight * flight * 125.0
+            red(cr, theme, power * 0.9)
+            Gtk.rect(cr, x, y, 2.0, 2.0 + scatter(i + 99) * 6.0)
+            Gtk.fill(cr)
+        }
+    }
+}
+
+priv fn illustration(cr: u64, image: u64, width: f64, h: f64, t: f64, theme: u64, intense: bool, small: bool, power: f64) needs { Gtk } {
+    let pulse = heartbeat(t * (if intense { 1.72 } else { 0.93 }))
+    let size = if small { h * 0.87 } else { std.num.min(width * 0.43, std.num.min(376.0, h * 0.49)) }
+    let y = if small { h * 0.51 } else { h * 0.5 - size * 0.5 + 8.0 + (welcome_margin(h.to_i32()) - 266).to_f64() * 0.5 }
+    let x = width * 0.5
+    if small {
+        ink(cr, theme, 0.16)
+        Gtk.rect(cr, 0.0, 0.0, width, 1.0)
+        Gtk.fill(cr)
+        let span = width * 0.5 - size * 0.28
+        ecg(cr, span, y, 14.0 + pulse * 7.0 + power * 14.0, t, theme)
+        Gtk.save_context(cr)
+        Gtk.translate(cr, width - span, 0.0)
+        ecg(cr, span, y, 14.0 + pulse * 7.0 + power * 14.0, t + 0.46, theme)
+        Gtk.restore(cr)
+    } else { vessels(cr, width, y, size, t, theme, intense) }
+    let count = if small { 48u64 } else { 290u64 }
+    for i in 0u64..count {
+        let u = scatter(i)
+        let xx = u * width
+        let yy = y + (phase(scatter(i + 313) - t * (0.02 + scatter(i + 166) * 0.048)) - 0.5) * size * 1.17
+        if std.f64.abs(x - xx) < size * 0.26 { continue }
+        let a = 0.17 + scatter(i + 567) * 0.45
+        if i % 4 == 0 { red(cr, theme, a + pulse * 0.14) } else { ink(cr, theme, a) }
+        let pixel = if i % 7 == 0 { 2.0 } else { 1.0 }
+        Gtk.rect(cr, std.f64.floor(xx), std.f64.floor(yy), pixel, pixel)
+        Gtk.fill(cr)
+    }
+    let beat = pulse * (if intense { 0.082 } else { 0.036 }) + power * 0.065
+    if image != 0 {
+        stamp(cr, image, x + size * 0.02, y, size * (1.0 + beat), theme == 2, false)
+    } else {
+        Gtk.save_context(cr)
+        Gtk.translate(cr, x - size * 0.3, 0.0)
+        ecg(cr, size * 0.6, y, size * 0.28, t, theme)
+        Gtk.restore(cr)
+    }
+}
+
+@c_fn("aorta_draw")
+fn draw_scene(w: u64, cr: u64, kind: u64) -> i32 needs { Gtk } {
+    let width = Gtk.width(w).to_f64()
+    let height = Gtk.height(w).to_f64()
+    let image = Gtk.data(w, c"image")
+    if kind == 3 {
+        Gtk.translate(cr, width * 0.5, height * 0.5)
+        red(cr, 0, 0.95)
+        Gtk.start(cr, 0.0, -6.0)
+        Gtk.curve(cr, -1.2, -3.0, -4.0, -0.5, -4.0, 1.8)
+        Gtk.curve(cr, -4.0, 7.0, 4.0, 7.0, 4.0, 1.8)
+        Gtk.curve(cr, 4.0, -0.5, 1.2, -3.0, 0.0, -6.0)
+        Gtk.fill(cr)
+        return 0
+    }
+    if kind == 2 && image != 0 {
+        stamp(cr, image, width * 0.5, height * 0.5, width, false, true)
+        return 0
+    }
+    if kind == 5 || kind == 2 { ecg(cr, width, height * 0.56, 8.0, 0.43, 0); return 0 }
+    let now = std.perf.now_ns()
+    let t = (now % 3600000000000).to_f64() / 1000000000.0
+    let power = std.num.max(0.0, 1.0 - (now - Gtk.data(w, c"edit")).to_f64() / 550000000.0)
+    let home = Gtk.data(w, c"welcome") != 0
+    let intense = Gtk.data(w, c"insane") != 0
+    let theme = Gtk.data(w, c"theme")
+    if home {
+        if theme == 2 { Gtk.rgba(cr, 0.965, 0.953, 0.922, 1.0) }
+        else if theme == 1 { Gtk.rgba(cr, 0.102, 0.02, 0.051, 1.0) }
+        else { Gtk.rgba(cr, 0.0, 0.0, 0.0, 1.0) }
+        Gtk.paint(cr)
+    }
+    if intense { rain(cr, width, height, t, power, theme, home || kind == 1) }
+    if home || kind == 1 { illustration(cr, image, width, height, t, theme, intense, kind == 1, power) }
+    0
+}

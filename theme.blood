@@ -1,0 +1,116 @@
+namespace aorta
+
+fn Page.style(page: Page, theme: u64) needs { Gtk } {
+    let ids = [c"aorta-pulse", c"aorta-vein", c"aorta-bone"]
+    let scheme = Gtk.scheme(Gtk.schemes(), ids[theme])
+    if scheme == 0 {
+        scheme = Gtk.scheme(Gtk.schemes(), if theme == 2 { c"classic" } else { c"oblivion" })
+    }
+    if scheme == 0 { return }
+    Gtk.apply_scheme(page.buf, scheme)
+    let names = [c"def:statement", c"def:string", c"def:comment", c"def:type", c"def:constant", c"def:function", c"def:preprocessor"]
+    for i in 0u64..page.tags.len() {
+        let style = Gtk.tag_style(scheme, names[i])
+        if style != 0 { Gtk.apply_style(style, page.tags[i]) }
+    }
+}
+
+fn load_css(provider: u64, theme: u64) -> bool needs { Gtk } {
+    let css = match theme {
+        0 => "@define-color paper #000000; @define-color panel #09090a; @define-color raised #121214; @define-color over #222225; @define-color rule #2b2b2f; @define-color ink #f2f0ef; @define-color copy #c5c3c5; @define-color dim #908f96; @define-color signal #ff4157; @define-color tint #300c13;",
+        1 => "@define-color paper #1a050d; @define-color panel #270912; @define-color raised #360e18; @define-color over #4a1423; @define-color rule #662434; @define-color ink #ffe8dd; @define-color copy #ffd1cf; @define-color dim #c896a0; @define-color signal #ff5e77; @define-color tint #67172b;",
+        _ => "@define-color paper #f6f3eb; @define-color panel #eae7df; @define-color raised #f6f4ee; @define-color over #d9d5cc; @define-color rule #cac6be; @define-color ink #1a1718; @define-color copy #393436; @define-color dim #635f62; @define-color signal #b70e2b; @define-color tint #f7d3d5;"
+    }
+    css.push(r#"
+window#aorta, #palette, #appearance, #tools, #foot, #sidebar, #files, #symbols, menu {
+    background: @panel; color: @copy; font: 13px monospace;
+}
+#tools, #foot, #sidehead, #tabs header { border-bottom: 1px solid @rule; }
+#tools { padding: 9px 16px; }
+#brand { margin-right: 12px; }
+menubar, menubar > menuitem { background: transparent; color: @copy; }
+menu { padding: 4px; border: 1px solid @rule; }
+menuitem { padding: 6px 10px; }
+menuitem:disabled { color: alpha(@dim,.55); }
+#tools button, #tabs button, #palette button, #appearance button, #launch button, #server, #lens, #hint {
+    background: none; border: none; border-radius: 4px; padding: 3px 7px; color: @copy;
+    min-height: 16px; min-width: 12px; box-shadow: none; text-shadow: none;
+}
+#aorta button, menuitem, #tabs tab, #files row, #symbols row, #palette button, #appearance button, #aorta entry {
+    transition: background-color 145ms ease-out, color 135ms ease-out, box-shadow 180ms ease-out, border-color 170ms ease-out;
+}
+#tools button:hover, #tabs button:hover, #palette button:hover, #appearance button:hover,
+menuitem:hover, menubar > menuitem:hover, #files row:hover, #symbols row:hover { background: @over; color: @ink; }
+#tools #theme { border: 1px solid @rule; padding: 4px 11px; color: @ink; }
+#tools #theme:hover, #tools #theme:checked { color: @signal; border-color: @signal; background: @tint; }
+#find, #search, #palette entry {
+    min-height: 28px; padding: 1px 10px; background: @raised; color: @ink; border: 1px solid @rule;
+    border-radius: 4px; box-shadow: none; caret-color: @signal; font: 12px monospace;
+}
+#find:focus, #search:focus, #palette entry:focus { border-color: @signal; background: @paper; box-shadow: 0 0 0 2px alpha(@signal,0.11); }
+#find image, #search image { color: @dim; }
+#sidebar { border-right: 1px solid @rule; }
+#sidehead { min-height: 40px; padding: 0 16px; }
+#explorer, #section { font: bold 11px monospace; letter-spacing: 1.6px; color: @ink; }
+#root { font-size: 11px; color: @dim; }
+#files row, #symbols row { padding: 0; }
+#files label { padding: 5px 12px 5px 0; font: 13px monospace; }
+#files #filetype { padding: 0; color: @dim; font: bold 11px monospace; }
+#files #directory { color: @ink; }
+#files #current, #palette #chosen, #appearance #chosen { background: @tint; color: @ink; box-shadow: inset 2px 0 @signal; }
+#files #current { color: @signal; }
+#search { margin: 10px 12px 5px; min-height: 26px; }
+#symbols label { padding: 5px 16px; font: 12px monospace; }
+#symbols { color: @copy; }
+#tabs, #tabs header, #tabs tabs { border: 0; padding: 0; margin: 0; background: @panel; }
+#tabs header { box-shadow: inset 0 -1px @rule; }
+#tabs tab {
+    color: @dim; padding: 0 8px 0 15px; margin: 0; min-height: 41px;
+    border: none; border-right: 1px solid @rule; box-shadow: none;
+}
+#tabs tab:hover { background: @raised; color: @ink; }
+#tabs tab:checked { background: @paper; color: @ink; box-shadow: inset 0 2px @signal; }
+#tabs #close { color: @dim; font-size: 16px; }
+#tabs #close:hover, #tabs #dirty, #blood, #fresh, #glyph, #position, #tick { color: @signal; }
+#tabs #close:hover { background: @tint; }
+#lang { color: @dim; }
+#code, #code text, #code border { background: @paper; color: @ink; font: 15px monospace; caret-color: @signal; }
+#code border { color: @dim; }
+#code text selection, entry selection { background: shade(@tint,1.45); color: @ink; }
+#code #lens, #code #hint { background: @paper; color: @dim; font: 11px monospace; padding: 0 3px; margin: 0; }
+#code #lens:hover, #server:hover { color: @signal; }
+#suggestions { background: @raised; color: @dim; font-size: 12px; padding: 5px; }
+#suggestions button { color: @ink; background: @tint; box-shadow: none; border: none; text-shadow: none; padding: 2px 8px; font: 13px monospace; }
+#suggestions button:hover { background: @over; }
+#foot { border-top: 1px solid @rule; border-bottom: none; padding: 5px 16px; color: @dim; font: 12px monospace; }
+#server { color: @copy; padding: 0 5px; }
+#palette, #appearance { border: 1px solid @rule; padding: 10px; background: @raised; }
+#palette entry { padding: 6px 10px; }
+#palette button, #appearance button { padding: 7px 10px; }
+#shortcut, #keys { color: @dim; font: 12px monospace; }
+#appearance #section { padding: 8px 10px; color: @dim; }
+#appearance #option #tick { opacity: 0; }
+#pulse, #vein, #bone { font: bold 12px monospace; padding: 4px 6px; border-radius: 2px; box-shadow: inset 2px 0 #ef2340; }
+#pulse { background: black; color: white; }
+#vein { background: #500c20; color: #ff8294; }
+#bone { background: #f4f1e9; color: #1d1b1c; }
+#motion { border-top: 1px solid @rule; padding: 15px 10px 6px; margin-top: 8px; color: @ink; }
+#motion switch { background: @over; border: 1px solid @rule; color: transparent; box-shadow: none; }
+#motion switch:checked { background: #de1731; border-color: #ff304a; }
+#motion slider { background: @ink; border: none; box-shadow: none; }
+#motion switch:checked slider { background: white; }
+#wordmark { color: @ink; font: 900 37px monospace; letter-spacing: 10px; padding: 0 0 12px 10px; }
+#launch button { padding: 6px 10px; font: 14px monospace; color: @copy; }
+#launch button:hover, #launch button:focus { color: @ink; background: @tint; box-shadow: inset 2px 0 @signal; }
+#launch button:hover #keys, #launch button:hover #glyph { color: @signal; }
+#launch button:active { background: @over; }
+#aorta scrollbar, #aorta scrollbar trough { background: transparent; border: none; }
+#aorta scrollbar slider { background: alpha(@dim,.47); border: none; min-width: 6px; min-height: 6px; border-radius: 1px; }
+#aorta scrollbar slider:hover { background: @signal; }
+tooltip { font: 13px monospace; }
+"#)
+    provide { std.mem.Arena } {
+        let data = std.ffi.CStr.from_str(css) ?? { return false }
+        return Gtk.style(provider, data, -1, 0) != 0
+    }
+}

@@ -22,8 +22,10 @@ fn new_page(book: u64, changed: u64) -> Page needs { Gtk } {
     Gtk.indent(view, 1)
     Gtk.spaces(view, 1)
     Gtk.tabs(view, 4)
-    Gtk.margin(view, 14)
-    Gtk.top(view, 12)
+    Gtk.margin(view, 18)
+    Gtk.line_spacing(view, 4)
+    Gtk.current_line(view, 1)
+    Gtk.top(view, 16)
     let buf = Gtk.buffer(view)
     Gtk.events(view, 4)
     let gesture = Gtk.gesture(view)
@@ -32,13 +34,13 @@ fn new_page(book: u64, changed: u64) -> Page needs { Gtk } {
     let gap = Gtk.underline(buf, c"lens", c"pixels-above-lines", 19, 0)
     let invisible = Gtk.underline(buf, c"fold", c"invisible", 1, 0)
     let problem = Gtk.underline(buf, c"diagnostic", c"underline", 4, 0)
-    let tags = [Gtk.tag(buf, c"keyword", c"foreground", c"#ff819d", 0),
-        Gtk.tag(buf, c"string", c"foreground", c"#efd09b", 0),
-        Gtk.tag(buf, c"comment", c"foreground", c"#80a699", 0),
-        Gtk.tag(buf, c"type", c"foreground", c"#90c8ff", 0),
-        Gtk.tag(buf, c"number", c"foreground", c"#d9a1fe", 0),
-        Gtk.tag(buf, c"call", c"foreground", c"#78ddd4", 0),
-        Gtk.tag(buf, c"attribute", c"foreground", c"#f8b677", 0)]
+    let tags = [Gtk.tag(buf, c"keyword", c"foreground", c"#ff4056", 0),
+        Gtk.tag(buf, c"string", c"foreground", c"#ffb6a3", 0),
+        Gtk.tag(buf, c"comment", c"foreground", c"#929096", 0),
+        Gtk.tag(buf, c"type", c"foreground", c"#ffa1ad", 0),
+        Gtk.tag(buf, c"number", c"foreground", c"#ff866e", 0),
+        Gtk.tag(buf, c"call", c"foreground", c"#fffaf8", 0),
+        Gtk.tag(buf, c"attribute", c"foreground", c"#ff708e", 0)]
     let _ = Gtk.on_insert(buf, c"insert-text", Gtk.insert_callback(), 0, 0, 0)
     let _ = Gtk.on_delete(buf, c"delete-range", Gtk.delete_callback(), 0, 0, 0)
     let _ = Gtk.connect(buf, c"changed", Gtk.symbol(0, c"gtk_widget_show"), changed, 0, 2)
@@ -124,6 +126,7 @@ fn Desktop.select(mut d: Desktop, mut e: Editor, index: u64) needs { Gtk } {
 fn Desktop.add_tab(mut d: Desktop, mut e: Editor, move file: Editor) needs { Gtk } {
     let number = d.tabs[d.tabs.len() - 1].number + 1
     let page = new_page(d.book, d.changed)
+    page.style(d.ui.settings.theme)
     key_navigation(page.view, d.prev, d.next, false)
     let index = d.tabs.len()
     d.tabs.push(Tab { page, parked: move file, number })
@@ -137,6 +140,7 @@ fn Desktop.open_file(mut d: Desktop, mut e: Editor, path: str) -> bool needs { G
     if d.lookup(e, path) is .Some(index) { d.select(mut e, index); return true }
     let .Some(file) = load(path) else { e.notice = "Expected a regular UTF-8 text file"; return false }
     if d.tabs.len() == 1 && e.path.is_empty() && e.doc.text.is_empty() {
+        Gtk.set_data(d.page.buf, c"welcome", 0)
         e = move file
         set_mode(d.page.buf, e.path)
         d.display(e, true)
@@ -149,7 +153,10 @@ fn Desktop.close_tab(mut d: Desktop, mut e: Editor, index: u64) needs { Gtk, std
     let previous = d.active
     d.select(mut e, index)
     if !d.confirm(mut e) { return }
-    if d.tabs.len() == 1 { d.add_tab(mut e, empty_document()) }
+    if d.tabs.len() == 1 {
+        d.add_tab(mut e, empty_document())
+        Gtk.set_data(d.page.buf, c"welcome", 1)
+    }
     let next = if previous != index { previous } else if index + 1 < d.tabs.len() { index + 1 } else { index - 1 }
     d.select(mut e, next)
     Gtk.remove_page(d.book, index.to_i32())

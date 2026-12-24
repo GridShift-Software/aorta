@@ -9,7 +9,7 @@ Aorta is a **multi-language desktop code editor written in Blood**. All applicat
 ## Launch
 
 ```sh
-./aorta                 # untitled document
+./aorta                 # welcome screen, or start typing
 ./aorta main.blood      # existing file or new path
 ./aorta app.py main.rs  # open multiple tabs
 ./aorta ./src           # browse a folder
@@ -20,6 +20,14 @@ Open files from **Explorer** or **File → Open File**. Click a folder to expand
 Click **Search in file** at the top center or press Ctrl+F. Matches are selected as you type. Enter or F3 advances to the next match, wrapping at the end. Esc returns focus to the editor.
 
 Open **View → Command Palette** with Ctrl+Shift+P or F1. Type part of a command, move with ↑/↓, then press Enter. Esc cancels.
+
+### Appearance
+
+Choose **Theme** in the upper-right corner. **Pulse** pairs black with bright red, **Vein** uses a deep burgundy background, and **Bone** puts dark text on warm paper. The selection applies to every open tab.
+
+**Insane Mode** is a separate switch in the same menu. Turn it on for blood rain and faster pulses. Close the last tab to see the full animation on the welcome screen. Start typing there or press Ctrl+N to write in a blank document.
+
+Aorta saves both choices in `$XDG_CONFIG_HOME/aorta/appearance` (normally `~/.config/aorta/appearance`). Set `insane=false` in that file to disable the effects before launch.
 
 ### Language support
 
@@ -109,6 +117,9 @@ The window uses the standalone A monogram. To install the launcher and icon for 
 
 ```sh
 install -Dm755 aorta ~/.local/bin/aorta
+data="${XDG_DATA_HOME:-$HOME/.local/share}/aorta"
+install -Dm644 -t "$data" assets/aorta.png assets/heart.png
+install -Dm644 -t "$data/styles" assets/styles/*.xml
 install -Dm644 assets/aorta-icon.svg ~/.local/share/icons/hicolor/scalable/apps/aorta.svg
 install -Dm644 assets/aorta-128.png ~/.local/share/icons/hicolor/128x128/apps/aorta.png
 install -Dm644 assets/aorta.desktop ~/.local/share/applications/aorta.desktop
@@ -119,7 +130,7 @@ The integration test starts a real `blood lsp` in a temporary package. The nativ
 ## Design and limits
 
 - `tabs.blood` manages independent document buffers. `commands.blood` and `keys.blood` handle menus, palette and shortcuts. `modes.blood` selects syntax rules and `editing.blood` handles search and commenting.
-- `screen.blood` builds and styles the window; `gtk.blood` declares the native API.
+- `screen.blood` builds the window. `appearance.blood` handles theme settings, `theme.blood` applies the palette, and `motion.blood` draws the animations. `gtk.blood` declares the native API.
 - `explorer.blood` handles directory browsing. `insight.blood` indexes current-buffer declarations and resolves hover text. `completion.blood` supplies prefix suggestions.
 - `desktop.blood` handles events, file dialogs, syntax tags and cursor synchronization. GtkSourceView owns interactive editing and undo history.
 - `main.blood` handles startup and atomic saves. `document.blood` converts Unicode and byte positions. `language.blood` implements lexical tools and compiler commands.
