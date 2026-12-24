@@ -1,0 +1,56 @@
+namespace aorta
+
+fn is_blood(path: str) -> bool { path.ends_with(".blood") }
+
+fn file_icon(path: str) -> str {
+    if is_blood(path) { return "◇" }
+    if path.ends_with(".py") { return "Py" }
+    if path.ends_with(".ts") || path.ends_with(".tsx") { return "TS" }
+    if path.ends_with(".js") || path.ends_with(".jsx") { return "JS" }
+    if path.ends_with(".rs") { return "Rs" }
+    if path.ends_with(".go") { return "Go" }
+    if path.ends_with(".md") { return "M↓" }
+    if path.ends_with(".json") { return "{}" }
+    if path.ends_with(".html") || path.ends_with(".xml") { return "<>" }
+    if path.ends_with(".txt") { return "≡" }
+    "›_"
+}
+
+fn set_mode(buf: u64, path: str) needs { Gtk } {
+    let language = 0u64
+    if !path.is_empty() && !is_blood(path) {
+        let manager = Gtk.languages()
+        provide { std.mem.Arena } {
+            let filename = std.ffi.CStr.from_str(path) ?? { return }
+            language = Gtk.guess(manager, filename, 0)
+            if path.ends_with(".py") { language = Gtk.grammar(manager, c"python3") }
+            if path.ends_with(".ts") { language = Gtk.grammar(manager, c"typescript") }
+        }
+    }
+    Gtk.set_language(buf, language)
+    let scheme = Gtk.scheme(Gtk.schemes(), c"oblivion")
+    if scheme != 0 { Gtk.apply_scheme(buf, scheme) }
+}
+
+fn language_name(buf: u64, path: str) -> str needs { Gtk } {
+    if is_blood(path) { return "Blood" }
+    let lang = Gtk.language(buf)
+    if lang == 0 { return "Plain Text" }
+    Gtk.language_name(lang).to_str() ?? "Plain Text"
+}
+
+// Non-Blood grammars own highlighting. Use the buffer's words for completion
+// without applying Blood declarations, keywords or compiler actions.
+fn words_in(s: str) -> Map<str, Symbol> {
+    let result = Map.new<str, Symbol>()
+    let i = 0u64
+    while i < s.len() && result.len() < 5000 {
+        if !word(s.byte(i)) { i += 1; continue }
+        let start = i
+        while i < s.len() && word(s.byte(i)) { i += 1 }
+        if i - start >= 3 && i - start <= 64 && !result.contains(s[start..i]) {
+            result.insert(s[start..i].clone(), Symbol { at: start, help: "" })
+        }
+    }
+    result
+}

@@ -2,9 +2,9 @@
 Type=Application
 Name=Aorta
 GenericName=Code Editor
-Comment=Edit Blood source files
-Exec=aorta %f
+Comment=Edit source code and text files in tabs
+Exec=aorta %F
 Icon=aorta
 Terminal=false
-Categories=Development;TextEditor;
+Categories=Development;IDE;
 StartupWMClass=Aorta

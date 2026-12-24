@@ -1,0 +1,106 @@
+namespace aorta
+
+// Compare every tag, not just the visible text, with a clean full pass.
+fn check_incremental(d: Desktop, mut e: Editor) needs { Gtk } {
+    let buf = d.page.buf
+    let a = [0u64; 16]
+    let b = [0u64; 16]
+    Gtk.bounds(buf, mut a, mut b)
+    let full = Gtk.text(buf, a, b, 1)
+    defer Gtk.free(full.as_ptr())
+    let .Some(delta) = changed_text(buf, e.doc.text) else { assert false; return }
+    assert delta.text == (full.to_str() ?? "")
+    d.sync(mut e)
+    assert e.doc.text == delta.text
+    let tags: Vec<i32> = []
+    for i in 0i32..Gtk.count(buf) {
+        Gtk.at_offset(buf, mut a, i)
+        for tag in d.page.tags { tags.push(Gtk.tagged(a, tag)) }
+    }
+    d.highlight(e.doc.text)
+    let j = 0u64
+    for i in 0i32..Gtk.count(buf) {
+        Gtk.at_offset(buf, mut a, i)
+        for tag in d.page.tags {
+            assert tags[j] == Gtk.tagged(a, tag)
+            j += 1
+        }
+    }
+}
+
+test "dirty ranges match the native buffer through Unicode, disjoint edits, deletion and undo" {
+    provide { Gtk } {
+        if Gtk.init(0, 0) == 0 { return }
+        let d = build_window()
+        defer Gtk.unref(d.changed)
+        defer Gtk.destroy(d.window)
+        let e = sample("// 🌍\r\nfn go() {\r\n    let x = 1\r\n}\r\n")
+        d.display(e, true)
+        let buf = d.page.buf
+        let a = [0u64; 16]
+        let b = [0u64; 16]
+        Gtk.begin_edit(buf)
+        Gtk.at_line(buf, mut a, 2)
+        Gtk.insert(buf, mut a, c"    let y = 2\r\n", -1)
+        Gtk.at_line(buf, mut a, 1)
+        Gtk.insert(buf, mut a, c"pub ", -1)
+        Gtk.end_edit(buf)
+        check_incremental(d, mut e)
+        Gtk.undo(buf)
+        check_incremental(d, mut e)
+        assert e.doc.text == e.saved
+        Gtk.at_line(buf, mut a, 1)
+        Gtk.at_line(buf, mut b, 3)
+        Gtk.delete(buf, mut a, mut b)
+        check_incremental(d, mut e)
+        assert e.doc.text == "// 🌍\r\n}\r\n"
+        Gtk.bounds(buf, mut a, mut b)
+        Gtk.delete(buf, mut a, mut b)
+        check_incremental(d, mut e)
+        assert e.doc.text.is_empty()
+    }
+}
+
+test "partial initial coloring resumes through edits on either side of the progress boundary" {
+    provide { Gtk } {
+        if Gtk.init(0, 0) == 0 { return }
+        let d = build_window()
+        defer Gtk.unref(d.changed)
+        defer Gtk.destroy(d.window)
+        let text = ""
+        for _ in 0..500 { text.push("fn example() { /* λ */ }\n") }
+        let e = sample(text)
+        d.display(e, true)
+        let buf = d.page.buf
+        let first = Gtk.data(buf, c"paint-next")
+        assert first >= 8192 && first < text.len()
+        Gtk.insert_cursor(buf, c"// new line\n", -1)
+        d.sync(mut e)
+        assert Gtk.data(buf, c"paint-next") == first + 12
+        let it = [0u64; 16]
+        Gtk.at_offset(buf, mut it, -1)
+        Gtk.insert(buf, mut it, c"fn last() {}", -1)
+        d.sync(mut e)
+        let next = Gtk.data(buf, c"paint-next")
+        assert next == first + 12
+        d.color_batch(e.doc.text, next)
+        assert Gtk.data(buf, c"paint-next") == 0
+        Gtk.at_line(buf, mut it, 501)
+        assert Gtk.tagged(it, d.page.tags[0]) != 0
+    }
+}
+
+test "an edit changing string state repaints the affected following lines" {
+    provide { Gtk } {
+        if Gtk.init(0, 0) == 0 { return }
+        let d = build_window()
+        defer Gtk.unref(d.changed)
+        defer Gtk.destroy(d.window)
+        let e = sample("fn foo() {\n    let x = 1\n}\n")
+        d.display(e, true)
+        Gtk.insert_cursor(d.page.buf, c"\"", -1)
+        check_incremental(d, mut e)
+        Gtk.undo(d.page.buf)
+        check_incremental(d, mut e)
+    }
+}

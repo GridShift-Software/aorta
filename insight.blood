@@ -118,38 +118,38 @@ fn Insight.hover(mut info: Insight, d: Desktop, e: Editor) needs { Gtk } {
     let y = 0i32
     let bx = 0i32
     let by = 0i32
-    Gtk.pointer(d.view, mut x, mut y)
+    Gtk.pointer(d.page.view, mut x, mut y)
     // GTK_TEXT_WINDOW_WIDGET coordinates include the gutter and scroll offset.
-    Gtk.coordinates(d.view, 1, x, y, mut bx, mut by)
+    Gtk.coordinates(d.page.view, 1, x, y, mut bx, mut by)
     let it = [0u64; 16]
-    let offset = if Gtk.hit(d.view, mut it, bx, by) != 0 { Gtk.offset(it) } else { -1i32 }
+    let offset = if Gtk.hit(d.page.view, mut it, bx, by) != 0 { Gtk.offset(it) } else { -1i32 }
     if offset == info.last { return }
     info.last = offset
     let help = if offset < 0 { "" }
-        else if Gtk.tagged(it, d.problem) == 0 && (Gtk.tagged(it, d.tags[1]) != 0 || Gtk.tagged(it, d.tags[2]) != 0) { "" }
+        else if Gtk.tagged(it, d.page.problem) == 0 && (Gtk.tagged(it, d.page.tags[1]) != 0 || Gtk.tagged(it, d.page.tags[2]) != 0) { "" }
         else { info.help(e, byte_offset(e.doc.text, offset)) }
     provide { std.mem.Arena } {
-        Gtk.tip(d.view, std.ffi.CStr.from_str(help) ?? c"")
+        Gtk.tip(d.page.view, std.ffi.CStr.from_str(help) ?? c"")
     }
 }
 
 fn Desktop.mark_findings(d: Desktop, e: Editor) needs { Gtk } {
     let a = [0u64; 16]
     let b = [0u64; 16]
-    Gtk.bounds(d.buf, mut a, mut b)
-    Gtk.remove(d.buf, d.problem, a, b)
+    Gtk.bounds(d.page.buf, mut a, mut b)
+    Gtk.remove(d.page.buf, d.page.problem, a, b)
     for issue in e.live {
-        Gtk.at_offset(d.buf, mut a, scalars(e.doc.text[0..issue.start]))
-        Gtk.at_offset(d.buf, mut b, scalars(e.doc.text[0..issue.end]))
-        Gtk.apply(d.buf, d.problem, a, b)
+        Gtk.at_offset(d.page.buf, mut a, scalars(e.doc.text[0..issue.start]))
+        Gtk.at_offset(d.page.buf, mut b, scalars(e.doc.text[0..issue.end]))
+        Gtk.apply(d.page.buf, d.page.problem, a, b)
     }
     for message in e.findings {
         if diagnostic_offset(e.path, e.doc.text, message) is .Some(pos) {
             let end = token_end_safe(e.doc.text, pos)
             if pos == end { continue }
-            Gtk.at_offset(d.buf, mut a, scalars(e.doc.text[0..pos]))
-            Gtk.at_offset(d.buf, mut b, scalars(e.doc.text[0..end]))
-            Gtk.apply(d.buf, d.problem, a, b)
+            Gtk.at_offset(d.page.buf, mut a, scalars(e.doc.text[0..pos]))
+            Gtk.at_offset(d.page.buf, mut b, scalars(e.doc.text[0..end]))
+            Gtk.apply(d.page.buf, d.page.problem, a, b)
         }
     }
 }

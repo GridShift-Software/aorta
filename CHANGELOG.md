@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- Coalesce queued edits, sync changed GTK ranges, color Blood files progressively and defer symbol reindexing during typing. Preserve atomic saves and external-change checks.
+
+- Integrate optional Blood Platelet with enhanced hover docs, reference and implementation counts, signature help, parameter hints, navigation, completion, formatting, quick fixes and workspace rename.
+
+- Add multi-file tabs, independent undo history, unsaved markers and multi-file launch.
+- Replace the toolbar with File, Code and View menus and a searchable command palette.
+- Add multi-language syntax highlighting, word completion, search and line commenting.
+- Shortcut changes: Ctrl+N creates a tab, F8 goes to the next diagnostic, Ctrl+F finds text, and Ctrl+Shift+I formats Blood.
+
 - Use the standalone A monogram for the application window and Linux desktop launcher.
 
 ## 0.2.0 — Initial public release

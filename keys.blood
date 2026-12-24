@@ -1,0 +1,24 @@
+namespace aorta
+
+// GTK reserves plain arrows and Ctrl+Tab for focus traversal. Bind native
+// widget actions instead of trying to register them as window accelerators.
+fn key_action(widget: u64, kind: u64, name: std.ffi.CStr, key: u32, mods: u32, button: u64) needs { Gtk } {
+    if Gtk.signal_id(name, kind) == 0 {
+        let class = Gtk.class_ref(kind)
+        defer Gtk.class_unref(class)
+        // G_SIGNAL_RUN_LAST | G_SIGNAL_ACTION, G_TYPE_NONE, no arguments.
+        let _ = Gtk.signal_new(name, kind, 34, 0, 0, 0, 0, 4, 0, 0)
+        Gtk.bind_action(Gtk.bindings(class), key, mods, name, 0)
+    }
+    let _ = Gtk.connect(widget, name, Gtk.symbol(0, c"gtk_button_clicked"), button, 0, 2)
+}
+
+fn key_navigation(widget: u64, prev: u64, next: u64, palette: bool) needs { Gtk } {
+    if palette {
+        key_action(widget, Gtk.search_type(), c"aorta-up", 65362, 0, prev)
+        key_action(widget, Gtk.search_type(), c"aorta-down", 65364, 0, next)
+    } else {
+        key_action(widget, Gtk.source_type(), c"aorta-previous", 65289, 5, prev)
+        key_action(widget, Gtk.source_type(), c"aorta-next", 65289, 4, next)
+    }
+}

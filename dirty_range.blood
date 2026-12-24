@@ -1,0 +1,63 @@
+namespace aorta
+
+// GTK runs these before the default insert/delete handlers. Opposite mark
+// gravities enclose inserted text, and deletion collapses both to its start.
+// The union survives paste, selection replacement, undo and multiple edits.
+@c_fn("aorta_before_insert")
+fn before_insert(buf: u64, it: u64, _text: u64, _len: i32, _data: u64) needs { Gtk } {
+    include_edit(buf, it)
+}
+
+@c_fn("aorta_before_delete")
+fn before_delete(buf: u64, it: u64, _end: u64, _data: u64) needs { Gtk } {
+    include_edit(buf, it)
+}
+
+fn include_edit(buf: u64, it: u64) needs { Gtk } {
+    let left = Gtk.lookup_mark(buf, c"aorta-left")
+    if left == 0 {
+        let _ = Gtk.new_mark(buf, c"aorta-left", it, 1)
+        let _ = Gtk.new_mark(buf, c"aorta-right", it, 0)
+        return
+    }
+    let mark = [0u64; 16]
+    Gtk.at_mark(buf, mut mark, left)
+    let at = Gtk.raw_offset(it)
+    if at < Gtk.offset(mark) { Gtk.move_mark(buf, left, it) }
+    let right = Gtk.lookup_mark(buf, c"aorta-right")
+    Gtk.at_mark(buf, mut mark, right)
+    if at > Gtk.offset(mark) { Gtk.move_mark(buf, right, it) }
+}
+
+fn reset_edits(buf: u64) needs { Gtk } {
+    let left = Gtk.lookup_mark(buf, c"aorta-left")
+    if left == 0 { return }
+    Gtk.delete_mark(buf, left)
+    Gtk.delete_mark(buf, Gtk.lookup_mark(buf, c"aorta-right"))
+}
+
+struct BufferEdit { text: str, start: u64, end: u64 }
+
+fn changed_text(buf: u64, old: str) -> Option<BufferEdit> needs { Gtk } {
+    let a = [0u64; 16]
+    let b = [0u64; 16]
+    let left = Gtk.lookup_mark(buf, c"aorta-left")
+    let right = Gtk.lookup_mark(buf, c"aorta-right")
+    if left == 0 || right == 0 { return .None }
+    Gtk.at_mark(buf, mut a, left)
+    Gtk.at_mark(buf, mut b, right)
+    let first = Gtk.offset(a)
+    let last = scalars(old) - (Gtk.count(buf) - Gtk.offset(b))
+    if last < first { return .None }
+    let start = byte_offset(old, first)
+    let end = if first == last { start } else { byte_offset(old, last) }
+    let value = Gtk.text(buf, a, b, 1)
+    defer Gtk.free(value.as_ptr())
+    let inserted = value.to_str() ?? { return .None }
+    let text = std.text.with_capacity(old.len() - (end - start) + inserted.len())
+    text.push(old[0..start])
+    text.push(inserted)
+    let stop = text.len()
+    text.push(old[end..old.len()])
+    .Some(BufferEdit { text, start, end: stop })
+}

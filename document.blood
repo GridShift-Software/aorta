@@ -9,6 +9,10 @@ struct Editor {
 
 // GTK offsets count Unicode scalar values, including both halves of CRLF.
 fn byte_offset(s: str, offset: i32) -> u64 {
+    if offset <= 0 { return 0 }
+    let limit = if offset.to_u64() < s.len() { offset.to_u64() } else { s.len() }
+    let bytes: [u8] = s
+    if std.bytes.is_ascii(bytes[0..limit]) { return limit }
     let byte = 0u64
     for _ in 0i32..offset {
         if byte == s.len() { break }

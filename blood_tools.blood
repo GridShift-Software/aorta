@@ -1,0 +1,170 @@
+namespace aorta
+
+// Blood Language Tools is an optional external stdio server, not a VS Code host.
+fn tools_directory() -> str needs { std.sys.Env, std.sys.Fs } {
+    let home = std.os.env("HOME") ?? ""
+    let dir = std.os.env("AORTA_BLOOD_TOOLS") ?? std.path.join(home, ".local/share/aorta/blood-tools")
+    if !dir.starts_with("/") { return "" }
+    for name in ["node", "server.js"] {
+        if !(std.sys.Fs.exists(std.path.join(dir, name)) ?? false) { return "" }
+    }
+    dir
+}
+
+fn workspace_index(root: str) -> str needs { std.sys.Fs } {
+    let pending: Vec<str> = [root.clone()]
+    let paths: Vec<str> = []
+    let i = 0u64
+    while i < pending.len() && i < 512 && paths.len() < 1000 {
+        let dir = pending[i].clone()
+        i += 1
+        let entries = std.sys.Fs.list(dir) ?? { continue }
+        for entry in entries {
+            if entry.name.starts_with(".") || entry.name == "target" || entry.name == "node_modules" { continue }
+            if entry.kind == .Dir && pending.len() < 512 { pending.push(std.path.join(dir, entry.name)) }
+            if entry.kind == .File && is_blood(entry.name) {
+                paths.push(file_uri(std.path.join(dir, entry.name)))
+                if paths.len() == 1000 { break }
+            }
+        }
+    }
+    // vscode-jsonrpc spreads positional params; the handler takes one URI array.
+    "[${std.json.encode(paths)}]"
+}
+
+struct Fix { start: u64, end: u64, json: str }
+struct Lens { pos: Position, title: str, implementation: bool }
+struct Extra {
+    lenses: Vec<Lens> = [], fixes: Vec<Fix> = [], hints: Vec<Location> = [],
+    lens_id: u64 = 0, hints_id: u64 = 0, signature_id: u64 = 0, completion_id: u64 = 0,
+    at: i32 = -1, prefix: str = "", items: Option<Suggestions> = .None,
+    request: u64 = 0, action: Action = .References, changes: str = "",
+    hits: Vec<Location> = [], results: bool = false, original: str = ""
+}
+
+fn Position.json(p: Position) -> str { "{\"line\":${p.line},\"character\":${p.character}}" }
+
+fn Client.annotations(mut c: Client, text: str) {
+    let doc = c.document()
+    c.extra.lens_id = c.wire.request("textDocument/codeLens", "{\"textDocument\":$doc}")
+    let end = position(text, text.len()).json()
+    c.extra.hints_id = c.wire.request("textDocument/inlayHint", "{\"textDocument\":$doc,\"range\":{\"start\":{\"line\":0,\"character\":0},\"end\":$end}}")
+}
+
+fn Client.assist(mut c: Client, text: str, offset: i32) {
+    if !c.enhanced || !c.opened || c.due != 0 || c.extra.at != offset || offset < 1 { return }
+    let at = byte_offset(text, offset)
+    if at == 0 { return }
+    let ch = text.byte(at - 1)
+    if ch == 40 || ch == 44 {
+        c.extra.signature_id = c.query("textDocument/signatureHelp", position(text, at))
+    } else if ch == 46 || word(ch) {
+        let prefix = if ch == 46 { "" } else { identifier(text, at) }
+        if at < text.len() && word(text.byte(at)) { return }
+        c.extra.prefix = prefix
+        c.extra.completion_id = c.query("textDocument/completion", position(text, at))
+    }
+    c.extra.at = -1
+}
+
+fn Client.ask(mut c: Client, mut e: Editor, action: Action, p: Position, name: str) {
+    if !c.enhanced || !c.opened { e.notice = "Requires Blood Language Tools"; return }
+    c.flush(e.doc.text)
+    c.extra.action = action
+    c.extra.hits.clear()
+    c.extra.results = false
+    c.symbols_changed = true
+    let doc = c.document()
+    let base = "{\"textDocument\":$doc,\"position\":${p.json()}"
+    if action == .Signature {
+        c.extra.signature_id = c.query("textDocument/signatureHelp", p)
+        return
+    }
+    c.extra.request = 0
+    if action == .Rename {
+        c.extra.original = identifier(e.doc.text, e.doc.at)
+        c.extra.request = c.wire.request("textDocument/rename", "$base,\"newName\":${std.json.encode(name)}}")
+    } else if action == .QuickFix {
+        for fix in c.extra.fixes {
+            if e.doc.at < fix.start || e.doc.at > fix.end { continue }
+            let range = "{\"start\":${position(e.doc.text, fix.start).json()},\"end\":${position(e.doc.text, fix.end).json()}}"
+            c.extra.request = c.wire.request("textDocument/codeAction", "{\"textDocument\":$doc,\"range\":$range,\"context\":{\"diagnostics\":[${fix.json}]}}")
+            break
+        }
+        if c.extra.request == 0 { e.notice = "No quick fix here"; return }
+    } else if action == .Format {
+        c.extra.request = c.wire.request("textDocument/formatting", "{\"textDocument\":$doc,\"options\":{\"tabSize\":4,\"insertSpaces\":true}}")
+    } else if action == .References {
+        c.extra.request = c.wire.request("textDocument/references", "$base,\"context\":{\"includeDeclaration\":false}}")
+    } else {
+        let method = if action == .TypeDefinition { "textDocument/typeDefinition" } else { "textDocument/implementation" }
+        c.extra.request = c.query(method, p)
+    }
+    e.notice = "Querying Blood Tools…"
+}
+
+fn Client.handle_extra(mut c: Client, id: u64, msg: std.json.Cursor, mut e: Editor) -> bool fails { std.json.Bad } {
+    let value = msg.opt_field("result")?
+    if id == c.extra.lens_id {
+        let .Some(list) = value else { return true }
+        c.redraw = true
+        c.extra.lenses.clear()
+        while list.next_elem()? is .Some(item) {
+            let command = item.field("command")?
+            if command.field("command")?.as_str()? != "bloodTools.showLocations" { continue }
+            let title = command.field("title")?.as_str()?
+            let pos = read_position(item.field("range")?.field("start")?)?
+            c.extra.lenses.push(Lens { pos, title, implementation: title.contains("implementation") })
+        }
+        c.symbols_changed = true
+    } else if id == c.extra.hints_id {
+        let .Some(list) = value else { return true }
+        c.redraw = true
+        c.extra.hints.clear()
+        while list.next_elem()? is .Some(item) {
+            let pos = read_position(item.field("position")?)?
+            let label = item.field("label")?.as_str()?
+            let at = pos.byte(e.doc.text)
+            let end = if at < e.doc.text.len() { token_end(e.doc.text, at) } else { at }
+            let name = if end > at && end - at < 32 && !e.doc.text[at..end].contains("\n") { "$label ${e.doc.text[at..end]}" } else { label.clone() }
+            c.extra.hints.push(Location { path: "", pos, name })
+        }
+    } else if id == c.extra.signature_id {
+        e.notice = if value is .Some(result) { result.field("signatures")?.index(0)?.field("label")?.as_str()? } else { "No signature here" }
+        c.diagnostics_changed = true
+    } else if id == c.extra.completion_id {
+        let .Some(list) = value else { return true }
+        let items = Suggestions { prefix: c.extra.prefix.clone() }
+        while list.next_elem()? is .Some(item) {
+            let label = item.field("label")?.as_str()?
+            if label.starts_with(items.prefix) && label != items.prefix { items.matches.push(label) }
+            if items.matches.len() == 4 { break }
+        }
+        if !items.matches.is_empty() { c.extra.items = .Some(move items) }
+    } else if id == c.extra.request {
+        c.extra.request = 0
+        c.diagnostics_changed = true
+        let .Some(result) = value else {
+            e.notice = if msg.opt_field("error")? is .Some(err) { err.str_or("message", "No results")? } else { "No results" }
+            return true
+        }
+        let action = c.extra.action
+        if action == .Rename || action == .Format || action == .QuickFix {
+            c.extra.changes = std.text.from_utf8_slice(result.raw()?) ?? ""
+            return true
+        }
+        let list = result
+        if action == .TypeDefinition { c.destination = .Some(read_location(result)?); return true }
+        while list.next_elem()? is .Some(item) {
+            let hit = read_location(item)?
+            hit.name = "${std.path.file_name(hit.path) ?? hit.path.clone()}:${hit.pos.line + 1}:${hit.pos.character + 1}"
+            c.extra.hits.push(hit)
+        }
+        let n = c.extra.hits.len()
+        if n == 1 { c.destination = .Some(c.extra.hits[0].clone()) }
+        c.extra.results = n > 1
+        c.symbols_changed = true
+        e.notice = if n == 0 { "No results" } else { "$n locations in sidebar" }
+    } else { return false }
+    true
+}

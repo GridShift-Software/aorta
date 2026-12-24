@@ -8,18 +8,26 @@ fn Client.offline(mut c: Client, mut e: Editor) {
 }
 
 // One linear pipe owner per window. Same-project file changes reuse the process.
-fn service_turn(move process: Option<std.sys.IoChild>, mut c: Client, mut e: Editor, folder: str) -> Option<std.sys.IoChild> needs { std.sys.Process, std.sys.Fs } {
+fn service_turn(move process: Option<std.sys.IoChild>, mut c: Client, mut e: Editor, folder: str) -> Option<std.sys.IoChild> needs { std.sys.Process, std.sys.Fs, std.sys.Env } {
     if c.restart || c.path != e.path || (e.path.is_empty() && folder != c.folder) {
         c.close_document()
-        let root = if e.path.is_empty() { project(folder) }
-                   else if e.path.ends_with(".blood") { project(std.path.parent(e.path) ?? "") }
+        // Park an existing server while another language is active. Don't
+        // start one for plain text, or restart it on every round-trip.
+        let tools = tools_directory()
+        let root = if is_blood(e.path) { project(std.path.parent(e.path) ?? "") }
+                   else if process.is_some() { c.root.clone() }
                    else { "" }
-        if c.restart || root != c.root || (!root.is_empty() && process.is_none()) {
+        // Standalone files get local analysis only. Never index their parent
+        // directory or start the compiler without a project boundary.
+        let single = if is_blood(e.path) { root.is_empty() && !tools.is_empty() } else { c.single }
+        if single && is_blood(e.path) { root = std.path.parent(e.path) ?? "" }
+        if c.restart || root != c.root || single != c.single || (single && is_blood(e.path)) || (!root.is_empty() && process.is_none()) {
             shutdown(move process, mut c.wire)
-            c = Client { root, path: e.path.clone(), folder: folder.clone() }
+            c = Client { root, single, path: e.path.clone(), folder: folder.clone() }
             c.changed(mut e)
             if c.root.is_empty() { return .None }
-            let .Some(child) = launch(c.root) else { c.offline(mut e); return .None }
+            if !single && !tools.is_empty() { c.index = workspace_index(c.root) }
+            let .Some(child) = launch(c.root, tools) else { c.offline(mut e); return .None }
             c.initialize()
             return .Some(move child)
         }
@@ -29,7 +37,7 @@ fn service_turn(move process: Option<std.sys.IoChild>, mut c: Client, mut e: Edi
     }
     let .Some(child) = move process else { return .None }
     let now = std.perf.now_ns()
-    if c.ready && (!c.opened || c.save_pending || (c.due != 0 && now >= c.due)) { c.flush(e.doc.text) }
+    if c.ready && is_blood(e.path) && (!c.opened || c.save_pending || (c.due != 0 && now >= c.due)) { c.flush(e.doc.text) }
     if c.opened && c.can_hover && c.hover_due != 0 && now >= c.hover_due && c.due == 0 && c.pointer >= 0 {
         c.hover_due = 0
         let at = byte_offset(e.doc.text, c.pointer)

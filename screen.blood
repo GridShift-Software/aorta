@@ -1,31 +1,29 @@
 namespace aorta
 
-@derive(Copy, Eq)
-enum Action { Fold, Open, Folder, Up, Refresh, Save, Format, Check, Lint, Next, Definition, Quit }
-@derive(Copy)
-struct Tool { button: u64, action: Action }
 struct Desktop {
-    window: u64, view: u64, buf: u64, changed: u64,
-    file: u64, status: u64, position: u64, tools: Vec<Tool>, tags: [u64; 7],
-    server: u64, search: u64, results: u64, invisible: u64,
-    folder: u64, browser: u64, problem: u64, suggestions: u64, choices: Vec<u64>
+    window: u64, book: u64, prev: u64, next: u64, active: u64 = 0, tabs: Vec<Tab>, page: Page, changed: u64,
+    find_bar: u64, find_changed: u64, find_exit: u64, status: u64, position: u64, tools: Vec<Tool>, mode: u64,
+    server: u64, search: u64, results: u64, symbol_pane: u64,
+    browser: u64, suggestions: u64, choices: Vec<u64>
 }
 
 fn theme() needs { Gtk } {
     let css = "window#aorta, #tools, #foot { background: #191b24; color: #d9dbe8; }"
     css.push("#sidebar, #files { background: #171a24; color: #c3c9dd; } #sidebar { border-right: 1px solid #343747; }")
     css.push("#explorer { padding: 10px 12px; font-weight: bold; font-size: 11px; letter-spacing: 1px; color: #a4aec5; }")
-    css.push("#folder { padding: 9px 12px; color: #f4a0b6; font-weight: bold; background: #222533; }")
     css.push("#sidebar button { padding: 1px 6px; margin: 3px; background: none; border: 0; box-shadow: none; text-shadow: none; color: #bfc6da; }")
     css.push("#files row { padding: 0; } #files label { padding: 6px 12px; font-size: 13px; } #directory { color: #a9ccff; } #current { background: #372736; color: #ffa4bd; }")
     css.push("#sidebar button:hover, #files row:hover { background: #2b3041; } tooltip { font: 13px monospace; }")
+    css.push("#lens, #hint { background: #11131b; color: #939fb8; font: 11px monospace; padding: 0 3px; margin: 0; min-height: 16px; border: none; box-shadow: none; text-shadow: none; } #lens:hover { color: #ff9cb1; } #hint { color: #8294a9; }")
     css.push("#symbols { background: #171a24; color: #a7dcdf; } #symbols label { padding: 5px 10px; font: 12px monospace; } #symbols row:hover { background: #2b3041; } #search { background: #222533; color: #e2e4ef; border: 1px solid #343747; padding: 4px 8px; } #server { color: #95d7c5; background: none; border: none; box-shadow: none; text-shadow: none; min-height: 0; padding: 0 4px; } #server:hover { color: white; }")
     css.push("#suggestions { background: #20232f; color: #a4aec5; font-size: 12px; padding: 4px; } #suggestions button { color: #92e1dc; background: #2b3445; box-shadow: none; border: none; text-shadow: none; padding: 2px 8px; font: 13px monospace; } #suggestions button:hover { background: #444e67; }")
-    css.push("#tools { padding: 10px 12px; border-bottom: 1px solid #333643; }")
-    css.push("#brand { color: #ff7891; font-weight: 900; letter-spacing: 2px; padding: 0 14px 0 4px; }")
-    css.push("#tools button { background: none; color: #d6d9e6; border: 0; border-radius: 6px; padding: 4px 10px; box-shadow: none; text-shadow: none; }")
-    css.push("#tools button:hover { background: #353948; color: white; } #tools button#save { background: #af3657; color: white; } #tools button#save:hover { background: #cf446a; }")
-    css.push("#file { background: #20232f; color: #e2e4ef; padding: 9px 16px; border-bottom: 1px solid #343747; }")
+    css.push("#tools { padding: 2px 10px; border-bottom: 1px solid #333643; } #brand { color: #ff7891; font-weight: 900; letter-spacing: 2px; padding: 0 14px 0 4px; }")
+    css.push("menubar, menubar > menuitem { background: transparent; color: #ccd1df; } menu { background: #222532; color: #dbe0ec; padding: 4px; } menuitem { padding: 5px 10px; } menuitem:hover, menubar > menuitem:hover { background: #373c50; }")
+    css.push("#find { min-height: 24px; padding: 1px 9px; margin: 2px 0; background: #11131b; color: #e2e4ef; border: 1px solid #373c4d; border-radius: 7px; box-shadow: none; caret-color: #ff819d; } #find:focus { border-color: #ce607e; }")
+    css.push("#tools button, #tabs button, #palette button { background: none; border: none; box-shadow: none; text-shadow: none; padding: 2px 5px; min-height: 16px; min-width: 12px; color: #a7aec3; } #tools button:hover, #tabs button:hover { background: #353948; color: white; }")
+    css.push("#tabs { border: 0; } #tabs header { background: #181b26; border: none; } #tabs tab { background: #191c26; color: #a8aec0; padding: 4px 8px 4px 13px; margin: 0; border: none; border-right: 1px solid #292c39; box-shadow: none; }")
+    css.push("#tabs tab:checked { background: #11131b; color: #fafaff; box-shadow: inset 0 2px #e05476; } #tabs tab:hover { color: white; } #tabs #dirty, #blood { color: #ff819d; } #lang { color: #8fc9ee; } #fresh { color: #8ad9bd; }")
+    css.push("#palette #shortcut { color: #9ca7bf; font: 12px monospace; } #palette { color: #a4aec5; background: #1c1f2a; border: 1px solid #464c63; padding: 8px; } #palette entry { background: #11131b; color: white; border: 1px solid #bb5878; padding: 8px; } #palette button { padding: 6px 10px; color: #dbe1ef; } #palette button:hover { background: #2c3040; } #palette #chosen { background: #403046; color: white; box-shadow: inset 3px 0 #e05476; }")
     css.push("#code, #code text, #code border { background: #11131b; color: #d9dcec; font: 15px monospace; caret-color: #ff7699; }")
     css.push("#code border { color: #8589a1; background: #161923; } #code text selection { background: #514366; color: white; }")
     css.push("#foot { border-top: 1px solid #333643; padding: 7px 14px; color: #b2b7cc; font-size: 12px; } #position { color: #f7a5bc; }")
@@ -35,15 +33,6 @@ fn theme() needs { Gtk } {
         let data = std.ffi.CStr.from_str(css) ?? { return }
         if Gtk.style(provider, data, -1, 0) != 0 { Gtk.install(Gtk.screen(), provider, 600) }
     }
-}
-
-fn tool(mut tools: Vec<Tool>, bar: u64, group: u64, action: Action, label: std.ffi.CStr, tip: std.ffi.CStr, key: u32) needs { Gtk } {
-    let button = Gtk.button(label)
-    if action == .Save { Gtk.name(button, c"save") }
-    Gtk.tip(button, tip)
-    Gtk.shortcut(button, c"clicked", group, key, 4, 0)
-    Gtk.pack(bar, button, 0, 0, 0)
-    tools.push(Tool { button, action })
 }
 
 fn build_window() -> Desktop needs { Gtk } {
@@ -62,18 +51,30 @@ fn build_window() -> Desktop needs { Gtk } {
     let group = Gtk.accelerators()
     Gtk.bind(window, group)
     defer Gtk.unref(group)
-    let tools: Vec<Tool> = []
-    tool(mut tools, bar, group, .Open, c"Open", c"Open file   Ctrl+O", 'o')
-    tool(mut tools, bar, group, .Folder, c"Open Folder", c"Browse a directory   Ctrl+B", 'b')
-    tool(mut tools, bar, group, .Save, c"Save", c"Save file   Ctrl+S", 's')
-    Gtk.pack(bar, Gtk.label(c""), 1, 1, 0)
-    tool(mut tools, bar, group, .Format, c"Format", c"Format document   Ctrl+F", 'f')
-    tool(mut tools, bar, group, .Check, c"Check", c"Typecheck saved file   Ctrl+K", 'k')
-    tool(mut tools, bar, group, .Lint, c"Lint", c"Lint saved file   Ctrl+L", 'l')
-    tool(mut tools, bar, group, .Next, c"Next", c"Next diagnostic   Ctrl+N", 'n')
-    tool(mut tools, bar, group, .Definition, c"Definition", c"Go to definition   Ctrl+D", 'd')
-    tool(mut tools, bar, group, .Fold, c"Fold", c"Toggle enclosing fold   Ctrl+E", 'e')
-    tool(mut tools, bar, group, .Quit, c"Quit", c"Quit   Ctrl+Q", 'q')
+    let tools = menus(bar, group)
+    let find_bar = Gtk.search_box()
+    Gtk.name(find_bar, c"find")
+    Gtk.placeholder(find_bar, c"Search in file")
+    Gtk.tip(find_bar, c"Ctrl+F to search · Enter for next · Esc to return to the editor")
+    Gtk.request(find_bar, 340, -1)
+    Gtk.center_widget(bar, find_bar)
+    let find_changed = Gtk.label(c"")
+    let find_exit = Gtk.button(c"")
+    for flag in [find_changed, find_exit] {
+        Gtk.no_show(flag, 1)
+        Gtk.pack(bar, flag, 0, 0, 0)
+    }
+    let _ = Gtk.connect(find_bar, c"changed", Gtk.symbol(0, c"gtk_widget_show"), find_changed, 0, 2)
+    let _ = Gtk.connect(find_bar, c"stop-search", Gtk.symbol(0, c"gtk_button_clicked"), find_exit, 0, 2)
+    let prev = 0u64
+    let next = 0u64
+    for tool in tools {
+        if tool.action == .FindNext {
+            let _ = Gtk.connect(find_bar, c"activate", Gtk.symbol(0, c"gtk_button_clicked"), tool.button, 0, 2)
+        }
+        if tool.action == .PrevTab { prev = tool.button }
+        if tool.action == .NextTab { next = tool.button }
+    }
     let body = Gtk.box_new(0, 0)
     Gtk.pack(root, body, 1, 1, 0)
     let sidebar = Gtk.box_new(1, 0)
@@ -86,13 +87,6 @@ fn build_window() -> Desktop needs { Gtk } {
     Gtk.name(explorer, c"explorer")
     Gtk.align(explorer, 0.0)
     Gtk.pack(head, explorer, 1, 1, 0)
-    tool(mut tools, head, group, .Up, c"↑", c"Parent directory   Ctrl+Up", 65362)
-    tool(mut tools, head, group, .Refresh, c"↻", c"Refresh files   Ctrl+R", 'r')
-    let folder = Gtk.label(c"")
-    Gtk.name(folder, c"folder")
-    Gtk.align(folder, 0.0)
-    Gtk.ellipsis(folder, 2)
-    Gtk.pack(sidebar, folder, 0, 1, 0)
     let pane = Gtk.scroll(0, 0)
     Gtk.pack(sidebar, pane, 1, 1, 0)
     let browser = Gtk.box_new(1, 0)
@@ -109,24 +103,14 @@ fn build_window() -> Desktop needs { Gtk } {
     Gtk.add(symbol_pane, results)
     let editor = Gtk.box_new(1, 0)
     Gtk.pack(body, editor, 1, 1, 0)
-    let file = Gtk.label(c"")
-    Gtk.name(file, c"file")
-    Gtk.align(file, 0.0)
-    Gtk.ellipsis(file, 2)
-    Gtk.pack(editor, file, 0, 1, 0)
-    let scroll = Gtk.scroll(0, 0)
-    Gtk.pack(editor, scroll, 1, 1, 0)
-    let view = Gtk.source()
-    Gtk.name(view, c"code")
-    Gtk.add(scroll, view)
-    Gtk.numbers(view, 1)
-    Gtk.indent(view, 1)
-    Gtk.spaces(view, 1)
-    Gtk.tabs(view, 4)
-    Gtk.margin(view, 14)
-    Gtk.top(view, 12)
-    let buf = Gtk.buffer(view)
-    Gtk.events(view, 4)
+    let book = Gtk.notebook()
+    Gtk.name(book, c"tabs")
+    Gtk.scrolling(book, 1)
+    Gtk.pack(editor, book, 1, 1, 0)
+    let changed = Gtk.sink(Gtk.label(c""))
+    let page = new_page(book, changed)
+    key_navigation(page.view, prev, next, false)
+    let tabs: Vec<Tab> = [Tab { page: page.clone(), number: 1 }]
     let suggestions = Gtk.box_new(0, 6)
     Gtk.name(suggestions, c"suggestions")
     Gtk.pack(editor, suggestions, 0, 1, 0)
@@ -138,15 +122,6 @@ fn build_window() -> Desktop needs { Gtk } {
         Gtk.pack(suggestions, button, 0, 0, 0)
         choices.push(button)
     }
-    let invisible = Gtk.underline(buf, c"fold", c"invisible", 1, 0)
-    let problem = Gtk.underline(buf, c"diagnostic", c"underline", 4, 0)
-    let tags = [Gtk.tag(buf, c"keyword", c"foreground", c"#ff819d", 0),
-        Gtk.tag(buf, c"string", c"foreground", c"#efd09b", 0),
-        Gtk.tag(buf, c"comment", c"foreground", c"#80a699", 0),
-        Gtk.tag(buf, c"type", c"foreground", c"#90c8ff", 0),
-        Gtk.tag(buf, c"number", c"foreground", c"#d9a1fe", 0),
-        Gtk.tag(buf, c"call", c"foreground", c"#78ddd4", 0),
-        Gtk.tag(buf, c"attribute", c"foreground", c"#f8b677", 0)]
     let foot = Gtk.box_new(0, 16)
     Gtk.name(foot, c"foot")
     Gtk.pack(root, foot, 0, 1, 0)
@@ -154,6 +129,8 @@ fn build_window() -> Desktop needs { Gtk } {
     Gtk.align(status, 0.0)
     Gtk.ellipsis(status, 3)
     Gtk.pack(foot, status, 1, 1, 0)
+    let mode = Gtk.label(c"")
+    Gtk.pack(foot, mode, 0, 0, 0)
     let server = Gtk.button(c"Local")
     Gtk.tip(server, c"Restart Blood language server")
     Gtk.name(server, c"server")
@@ -161,12 +138,8 @@ fn build_window() -> Desktop needs { Gtk } {
     let position = Gtk.label(c"")
     Gtk.name(position, c"position")
     Gtk.pack(foot, position, 0, 0, 0)
-    // A non-mounted widget acts as a one-bit changed signal across GTK's event
-    // dispatch. No pointer to an editor or Blood stack frame escapes to GTK.
-    let changed = Gtk.sink(Gtk.label(c""))
-    let _ = Gtk.connect(buf, c"changed", Gtk.symbol(0, c"gtk_widget_show"), changed, 0, 2)
     let _ = Gtk.connect(window, c"delete-event", Gtk.symbol(0, c"gtk_widget_hide_on_delete"), 0, 0, 0)
-    Desktop { window, view, buf, changed, file, position, status, tools, tags, folder, browser, problem, suggestions, choices, server, search, results, invisible }
+    Desktop { window, book, prev, next, find_bar, find_changed, find_exit, page, tabs, changed, position, status, tools, browser, suggestions, choices, server, search, results, symbol_pane, mode }
 }
 
 fn caption(label: u64, text: str) needs { Gtk } {
@@ -178,10 +151,10 @@ fn caption(label: u64, text: str) needs { Gtk } {
 }
 
 fn Desktop.refresh(d: Desktop, e: Editor) needs { Gtk } {
-    let name = if e.path.is_empty() { "Untitled.blood" } else { e.path.clone() }
+    let name = d.tab_name(e)
     let mark = if e.doc.text == e.saved { "" } else { "●  " }
-    caption(d.file, "$mark$name")
-    caption(d.status, if e.notice.is_empty() { "Blood    /    UTF-8    /    4 spaces" } else { e.notice.clone() })
+    d.decorate(e)
+    caption(d.status, if e.notice.is_empty() { "UTF-8    /    4 spaces" } else { e.notice.clone() })
     provide { std.mem.Arena } {
         let title = std.ffi.CStr.from_str("$mark$name — Aorta") ?? c"Aorta"
         Gtk.title(d.window, title)

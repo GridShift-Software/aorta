@@ -1,0 +1,106 @@
+namespace aorta
+
+fn rename_dialog(d: Desktop, e: Editor) -> str needs { Gtk } {
+    let dialog = Gtk.dialog()
+    defer Gtk.destroy(dialog)
+    Gtk.title(dialog, c"Rename Symbol")
+    Gtk.transient(dialog, d.window)
+    Gtk.size(dialog, 360, -1)
+    let input = Gtk.search_box()
+    Gtk.pack(Gtk.content(dialog), input, 0, 1, 10)
+    let _ = Gtk.action(dialog, c"Cancel", 0)
+    let _ = Gtk.action(dialog, c"Rename", 1)
+    Gtk.default_response(dialog, 1)
+    Gtk.activates_default(input, 1)
+    provide { std.mem.Arena } {
+        Gtk.entry_value(input, std.ffi.CStr.from_str(identifier(e.doc.text, e.doc.at)) ?? c"")
+    }
+    Gtk.show(dialog)
+    Gtk.focus(input)
+    Gtk.select_text(input, 0, -1)
+    if Gtk.run(dialog) != 1 { return "" }
+    Gtk.query(input).to_str() ?? ""
+}
+
+// Blood Tools emits edits in source order. Reject stale or overlapping ranges
+// before touching any tab. All changes remain unsaved and undoable per file.
+fn patched(text: str, edits: std.json.Cursor, expected: str) -> Option<str> fails { std.json.Bad } {
+    let list = edits
+    let out = ""
+    let last = 0u64
+    while list.next_elem()? is .Some(edit) {
+        let range = edit.field("range")?
+        let a = read_position(range.field("start")?)?
+        let b = read_position(range.field("end")?)?
+        let start = a.byte(text)
+        let end = b.byte(text)
+        if start < last || end < start || position(text, start) != a || position(text, end) != b { return .None }
+        if !expected.is_empty() && text[start..end] != expected { return .None }
+        let replacement = edit.field("newText")?.as_str()?
+        if replacement.contains("\x00") { return .None }
+        out.push(text[last..start])
+        out.push(replacement)
+        last = end
+    }
+    out.push(text[last..text.len()])
+    .Some(out)
+}
+
+struct Revision { path: str, text: str }
+
+fn Desktop.preview(d: Desktop, e: Editor, c: Client) -> Option<Vec<Revision>> needs { std.sys.Fs } fails { std.json.Bad } {
+    let result = std.json.Cursor.new(c.extra.changes)
+    let revisions: Vec<Revision> = []
+    if c.extra.action == .Format {
+        let .Some(text) = patched(e.doc.text, result, "")? else { return .None }
+        revisions.push(Revision { path: e.path.clone(), text })
+        return .Some(move revisions)
+    }
+    let rename = c.extra.action == .Rename
+    let edit = if rename { result } else { result.index(0)?.field("edit")? }
+    let changes = edit.field("changes")?
+    let expected = if rename { c.extra.original.clone() } else { "" }
+    while changes.next_field()? is .Some(field) {
+        let uri = std.text.from_utf8_slice(field.key_raw) ?? { return .None }
+        let path = local_path(uri) ?? { return .None }
+        let source = e.doc.text.clone()
+        if path != e.path {
+            if !rename || c.single || !path.starts_with("${c.root}/") || !is_blood(path) { return .None }
+            if (std.sys.Fs.resolve(path) ?? "") != path { return .None }
+            let .Some(file) = load(path) else { return .None }
+            source = file.doc.text.clone()
+            if d.lookup(e, path) is .Some(index) {
+                if d.tabs[index].parked.doc.text != source { return .None }
+            }
+        }
+        let .Some(text) = patched(source, field.value, expected)? else { return .None }
+        revisions.push(Revision { path, text })
+    }
+    .Some(move revisions)
+}
+
+fn Desktop.revise(mut d: Desktop, mut e: Editor, mut c: Client) needs { Gtk, std.sys.Fs } {
+    let plan = d.preview(e, c) ?? .None
+    c.extra.changes = ""
+    let .Some(revisions) = plan else { e.notice = "Edit refused: check for stale or unsaved files"; d.refresh(e); return }
+    let original = d.active
+    for revision in revisions {
+        if !d.open_file(mut e, revision.path) { d.select(mut e, original); e.notice = "Cannot open edit target"; return }
+    }
+    for revision in revisions {
+        let index = d.lookup(e, revision.path) ?? { continue }
+        d.select(mut e, index)
+        if e.doc.text != revision.text {
+            let pos = position(e.doc.text, e.doc.at)
+            e.doc.text = revision.text.clone()
+            e.doc.at = pos.byte(e.doc.text)
+            e.findings.clear()
+            d.display(e, false)
+            d.refresh(e)
+        }
+    }
+    d.select(mut e, original)
+    c.changed(mut e)
+    e.notice = "Blood Tools edits • ${revisions.len()} file(s) • Ctrl+Z to undo in each tab"
+    d.refresh(e)
+}

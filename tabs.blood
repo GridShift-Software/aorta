@@ -1,0 +1,170 @@
+namespace aorta
+
+struct Page {
+    view: u64, gesture: u64, buf: u64, tags: [u64; 7], problem: u64, invisible: u64, gap: u64,
+    label: u64, icon: u64, close: u64
+}
+
+fn empty_document() -> Editor {
+    Editor { path: "", exists: false, saved: "", doc: Snapshot { text: "" } }
+}
+
+// The active document lives in the event loop. All others are parked here.
+// Each page keeps its native undo stack, selection and scroll position.
+struct Tab { page: Page, parked: Editor = empty_document(), number: u64 }
+
+fn new_page(book: u64, changed: u64) -> Page needs { Gtk } {
+    let scroll = Gtk.scroll(0, 0)
+    let view = Gtk.source()
+    Gtk.name(view, c"code")
+    Gtk.add(scroll, view)
+    Gtk.numbers(view, 1)
+    Gtk.indent(view, 1)
+    Gtk.spaces(view, 1)
+    Gtk.tabs(view, 4)
+    Gtk.margin(view, 14)
+    Gtk.top(view, 12)
+    let buf = Gtk.buffer(view)
+    Gtk.events(view, 4)
+    let gesture = Gtk.gesture(view)
+    Gtk.phase(gesture, 1)
+    Gtk.own(view, c"aorta-click", gesture, Gtk.symbol(0, c"g_object_unref"))
+    let gap = Gtk.underline(buf, c"lens", c"pixels-above-lines", 19, 0)
+    let invisible = Gtk.underline(buf, c"fold", c"invisible", 1, 0)
+    let problem = Gtk.underline(buf, c"diagnostic", c"underline", 4, 0)
+    let tags = [Gtk.tag(buf, c"keyword", c"foreground", c"#ff819d", 0),
+        Gtk.tag(buf, c"string", c"foreground", c"#efd09b", 0),
+        Gtk.tag(buf, c"comment", c"foreground", c"#80a699", 0),
+        Gtk.tag(buf, c"type", c"foreground", c"#90c8ff", 0),
+        Gtk.tag(buf, c"number", c"foreground", c"#d9a1fe", 0),
+        Gtk.tag(buf, c"call", c"foreground", c"#78ddd4", 0),
+        Gtk.tag(buf, c"attribute", c"foreground", c"#f8b677", 0)]
+    let _ = Gtk.on_insert(buf, c"insert-text", Gtk.insert_callback(), 0, 0, 0)
+    let _ = Gtk.on_delete(buf, c"delete-range", Gtk.delete_callback(), 0, 0, 0)
+    let _ = Gtk.connect(buf, c"changed", Gtk.symbol(0, c"gtk_widget_show"), changed, 0, 2)
+    let box = Gtk.box_new(0, 8)
+    let icon = Gtk.label(c"")
+    let label = Gtk.label(c"")
+    Gtk.max_chars(label, 23)
+    let close = Gtk.button(c"×")
+    Gtk.tip(close, c"Close tab   Ctrl+W")
+    Gtk.pack(box, icon, 0, 0, 0)
+    Gtk.pack(box, label, 0, 0, 0)
+    Gtk.pack(box, close, 0, 0, 0)
+    Gtk.show(box)
+    Gtk.show(scroll)
+    let _ = Gtk.append_page(book, scroll, box)
+    Page { view, gesture, buf, tags, invisible, problem, gap, label, icon, close }
+}
+
+fn Desktop.tab_name(d: Desktop, e: Editor) -> str {
+    if e.path.is_empty() { "Untitled-${d.tabs[d.active].number}" }
+    else { std.path.file_name(e.path) ?? e.path.clone() }
+}
+
+fn Desktop.decorate(d: Desktop, e: Editor) needs { Gtk } {
+    let dirty = e.saved != e.doc.text
+    let new = !e.exists
+    let name = d.tab_name(e)
+    let lang = language_name(d.page.buf, e.path)
+    let icon = if new { "+" } else { file_icon(e.path) }
+    caption(d.page.icon, icon)
+    Gtk.name(d.page.icon, if new { c"fresh" } else if is_blood(e.path) { c"blood" } else { c"lang" })
+    let display = if scalars(name) > 23 {
+        let end = byte_offset(name, 13)
+        let tail = byte_offset(name, scalars(name) - 8)
+        "${name[0..end]}…${name[tail..name.len()]}"
+    } else { name.clone() }
+    caption(d.page.label, display)
+    provide { std.mem.Arena } {
+        let path = if e.path.is_empty() { name.clone() } else { e.path.clone() }
+        let state = if dirty { "Unsaved changes" } else if new { "New file" } else { lang.clone() }
+        Gtk.tip(d.page.label, std.ffi.CStr.from_str("$path\n$state") ?? c"Document")
+    }
+    Gtk.button_text(d.page.close, if dirty { c"●" } else { c"×" })
+    Gtk.name(d.page.close, if dirty { c"dirty" } else { c"close" })
+    caption(d.mode, lang)
+    for t in d.tools {
+        if blood_command(t.action) { Gtk.sensitive(t.item, if is_blood(e.path) { 1 } else { 0 }) }
+    }
+    if is_blood(e.path) {
+        Gtk.show(d.search)
+        Gtk.show(d.symbol_pane)
+        Gtk.show(d.server)
+    } else {
+        Gtk.hide(d.search)
+        Gtk.hide(d.symbol_pane)
+        Gtk.hide(d.server)
+    }
+}
+
+fn Desktop.lookup(d: Desktop, e: Editor, path: str) -> Option<u64> {
+    if path.is_empty() { return .None }
+    if e.path == path { return .Some(d.active) }
+    for i in 0u64..d.tabs.len() {
+        if i != d.active && d.tabs[i].parked.path == path { return .Some(i) }
+    }
+    .None
+}
+
+fn Desktop.select(mut d: Desktop, mut e: Editor, index: u64) needs { Gtk } {
+    if index >= d.tabs.len() { return }
+    if index != d.active {
+        let old = d.active
+        std.mem.swap(mut e, mut d.tabs[old].parked)
+        std.mem.swap(mut e, mut d.tabs[index].parked)
+        d.active = index
+        d.page = d.tabs[index].page.clone()
+    }
+    Gtk.switch_page(d.book, index.to_i32())
+    Gtk.focus(d.page.view)
+    d.refresh(e)
+}
+
+fn Desktop.add_tab(mut d: Desktop, mut e: Editor, move file: Editor) needs { Gtk } {
+    let number = d.tabs[d.tabs.len() - 1].number + 1
+    let page = new_page(d.book, d.changed)
+    key_navigation(page.view, d.prev, d.next, false)
+    let index = d.tabs.len()
+    d.tabs.push(Tab { page, parked: move file, number })
+    d.select(mut e, index)
+    set_mode(d.page.buf, e.path)
+    d.display(e, true)
+    d.refresh(e)
+}
+
+fn Desktop.open_file(mut d: Desktop, mut e: Editor, path: str) -> bool needs { Gtk, std.sys.Fs } {
+    if d.lookup(e, path) is .Some(index) { d.select(mut e, index); return true }
+    let .Some(file) = load(path) else { e.notice = "Expected a regular UTF-8 text file"; return false }
+    if d.tabs.len() == 1 && e.path.is_empty() && e.doc.text.is_empty() {
+        e = move file
+        set_mode(d.page.buf, e.path)
+        d.display(e, true)
+        d.refresh(e)
+    } else { d.add_tab(mut e, move file) }
+    true
+}
+
+fn Desktop.close_tab(mut d: Desktop, mut e: Editor, index: u64) needs { Gtk, std.sys.Fs, std.os.Libc } {
+    let previous = d.active
+    d.select(mut e, index)
+    if !d.confirm(mut e) { return }
+    if d.tabs.len() == 1 { d.add_tab(mut e, empty_document()) }
+    let next = if previous != index { previous } else if index + 1 < d.tabs.len() { index + 1 } else { index - 1 }
+    d.select(mut e, next)
+    Gtk.remove_page(d.book, index.to_i32())
+    let _ = d.tabs.remove(index) ?? { return }
+    if next > index { d.active = next - 1 }
+    Gtk.switch_page(d.book, d.active.to_i32())
+}
+
+fn Desktop.confirm_all(mut d: Desktop, mut e: Editor) -> bool needs { Gtk, std.sys.Fs, std.os.Libc } {
+    let initial = d.active
+    for i in 0u64..d.tabs.len() {
+        let index = (initial + i) % d.tabs.len()
+        d.select(mut e, index)
+        if !d.confirm(mut e) { return false }
+        d.refresh(e)
+    }
+    true
+}

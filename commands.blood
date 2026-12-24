@@ -1,0 +1,180 @@
+namespace aorta
+
+@derive(Copy, Eq)
+enum Action { References, Implementations, TypeDefinition, Signature, Rename, QuickFix, Find, FindNext, Comment, Palette, New, Close, NextTab, PrevTab, Fold, Open, Folder, Up, Refresh, Save, Format, Check, Lint, Next, Definition, Quit }
+struct Tool { item: u64 = 0, button: u64, action: Action, name: str, keys: str }
+
+fn blood_command(a: Action) -> bool {
+    a == .References || a == .Implementations || a == .TypeDefinition || a == .Signature || a == .Rename || a == .QuickFix ||
+    a == .Format || a == .Check || a == .Lint || a == .Next || a == .Definition || a == .Fold
+}
+
+fn branch(bar: u64, label: std.ffi.CStr) -> u64 needs { Gtk } {
+    let item = Gtk.item(label)
+    let menu = Gtk.menu()
+    Gtk.submenu(item, menu)
+    Gtk.append(bar, item)
+    menu
+}
+
+// Menu items, accelerators, and palette results all dispatch the same actions.
+fn command(mut tools: Vec<Tool>, bar: u64, menu: u64, group: u64, action: Action, title: std.ffi.CStr, keys: str, key: u32, mods: i32) needs { Gtk } {
+    let item = Gtk.item(title)
+    Gtk.append(menu, item)
+    Gtk.shortcut(item, c"activate", group, key, mods, 1)
+    let button = Gtk.button(c"")
+    Gtk.no_show(button, 1)
+    Gtk.pack(bar, button, 0, 0, 0)
+    let _ = Gtk.connect(item, c"activate", Gtk.symbol(0, c"gtk_button_clicked"), button, 0, 2)
+    tools.push(Tool { item, button, action, name: title.to_str() ?? "", keys: keys.clone() })
+}
+
+fn menus(bar: u64, group: u64) -> Vec<Tool> needs { Gtk } {
+    let tools: Vec<Tool> = []
+    let menu = Gtk.menu_bar()
+    Gtk.pack(bar, menu, 0, 0, 0)
+    let file = branch(menu, c"File")
+    let code = branch(menu, c"Code")
+    let view = branch(menu, c"View")
+    command(mut tools, bar, file, group, .New, c"New File", "Ctrl+N", 'n', 4)
+    command(mut tools, bar, file, group, .Open, c"Open File…", "Ctrl+O", 'o', 4)
+    command(mut tools, bar, file, group, .Folder, c"Open Folder…", "Ctrl+B", 'b', 4)
+    command(mut tools, bar, file, group, .Save, c"Save", "Ctrl+S", 's', 4)
+    command(mut tools, bar, file, group, .Close, c"Close Tab", "Ctrl+W", 'w', 4)
+    command(mut tools, bar, file, group, .Quit, c"Quit", "Ctrl+Q", 'q', 4)
+    command(mut tools, bar, code, group, .Find, c"Find…", "Ctrl+F", 'f', 4)
+    command(mut tools, bar, code, group, .FindNext, c"Find Next", "F3", 65472, 0)
+    command(mut tools, bar, code, group, .Comment, c"Toggle Line Comment", "Ctrl+/", '/', 4)
+    command(mut tools, bar, code, group, .Format, c"Format Document", "Ctrl+Shift+I", 'i', 5)
+    command(mut tools, bar, code, group, .Check, c"Check File", "Ctrl+K", 'k', 4)
+    command(mut tools, bar, code, group, .Lint, c"Lint File", "Ctrl+L", 'l', 4)
+    command(mut tools, bar, code, group, .Next, c"Next Diagnostic", "F8", 65477, 0)
+    command(mut tools, bar, code, group, .Definition, c"Go to Definition", "Ctrl+D", 'd', 4)
+    command(mut tools, bar, code, group, .TypeDefinition, c"Go to Type Definition", "Ctrl+Shift+D", 'd', 5)
+    command(mut tools, bar, code, group, .References, c"Find References", "Shift+F12", 65481, 1)
+    command(mut tools, bar, code, group, .Implementations, c"Go to Implementations", "Ctrl+F12", 65481, 4)
+    command(mut tools, bar, code, group, .Signature, c"Signature Help", "Ctrl+Shift+Space", 32, 5)
+    command(mut tools, bar, code, group, .Rename, c"Rename Symbol…", "F2", 65471, 0)
+    command(mut tools, bar, code, group, .QuickFix, c"Quick Fix", "Ctrl+.", '.', 4)
+    command(mut tools, bar, code, group, .Fold, c"Toggle Fold", "Ctrl+E", 'e', 4)
+    command(mut tools, bar, view, group, .NextTab, c"Next Tab", "Ctrl+Page Down", 65366, 4)
+    command(mut tools, bar, view, group, .PrevTab, c"Previous Tab", "Ctrl+Page Up", 65365, 4)
+    command(mut tools, bar, view, group, .Up, c"Parent Directory", "Ctrl+Up", 65362, 4)
+    command(mut tools, bar, view, group, .Refresh, c"Refresh Explorer", "Ctrl+R", 'r', 4)
+    command(mut tools, bar, view, group, .Palette, c"Command Palette…", "Ctrl+Shift+P", 'p', 5)
+    Gtk.shortcut(tools[tools.len() - 1].item, c"activate", group, 65470, 0, 0)
+    tools
+}
+
+fn matches_command(title: str, query: str) -> bool {
+    let name = std.text.lower(title)
+    let pattern = std.text.lower(query.trim())
+    let i = 0u64
+    for ch in pattern.chars() {
+        if ch == 32 { continue }
+        let needle = ""
+        std.text.push_scalar(mut needle, ch)
+        i = (name.find_from(needle, i) ?? { return false }) + needle.len()
+    }
+    true
+}
+
+fn pressed(button: u64) -> bool needs { Gtk } {
+    if Gtk.active(button) == 0 { return false }
+    Gtk.reset(button, 0)
+    true
+}
+
+fn Desktop.palette(d: Desktop, blood: bool) -> Option<Action> needs { Gtk } {
+    let popup = Gtk.dialog()
+    defer Gtk.destroy(popup)
+    Gtk.name(popup, c"palette")
+    Gtk.title(popup, c"Command Palette")
+    Gtk.transient(popup, d.window)
+    Gtk.decorations(popup, 0)
+    Gtk.modal(popup, 1)
+    Gtk.center(popup, 4)
+    Gtk.size(popup, 480, -1)
+    let group = Gtk.accelerators()
+    Gtk.bind(popup, group)
+    defer Gtk.unref(group)
+    let box = Gtk.content(popup)
+    let input = Gtk.search_box()
+    Gtk.placeholder(input, c"Type a command…")
+    Gtk.pack(box, input, 0, 1, 4)
+    let rows: Vec<u64> = []
+    let names: Vec<u64> = []
+    let shortcuts: Vec<u64> = []
+    for _ in 0u64..7 {
+        let row = Gtk.button(c"")
+        Gtk.destroy(Gtk.child(row))
+        let line = Gtk.box_new(0, 16)
+        let name = Gtk.label(c"")
+        Gtk.align(name, 0.0)
+        let shortcut = Gtk.label(c"")
+        Gtk.name(shortcut, c"shortcut")
+        Gtk.pack(line, name, 1, 1, 0)
+        Gtk.pack(line, shortcut, 0, 0, 0)
+        Gtk.add(row, line)
+        Gtk.pack(box, row, 0, 1, 0)
+        rows.push(row)
+        names.push(name)
+        shortcuts.push(shortcut)
+    }
+    let footer = Gtk.box_new(0, 4)
+    Gtk.pack(box, footer, 0, 1, 2)
+    let count = Gtk.label(c"")
+    Gtk.pack(footer, count, 1, 1, 0)
+    let up = Gtk.button(c"↑")
+    let down = Gtk.button(c"↓")
+    let run = Gtk.button(c"Run  ↵")
+    let cancel = Gtk.button(c"Esc")
+    for b in [up, down, run, cancel] { Gtk.pack(footer, b, 0, 0, 0) }
+    key_navigation(input, up, down, true)
+    Gtk.shortcut(cancel, c"clicked", group, 65307, 0, 0)
+    let _ = Gtk.connect(input, c"activate", Gtk.symbol(0, c"gtk_button_clicked"), run, 0, 2)
+    let _ = Gtk.connect(input, c"stop-search", Gtk.symbol(0, c"gtk_widget_hide"), popup, 0, 2)
+    let _ = Gtk.connect(popup, c"delete-event", Gtk.symbol(0, c"gtk_widget_hide_on_delete"), 0, 0, 0)
+    Gtk.show(popup)
+    Gtk.focus(input)
+    let matches: Vec<u64> = []
+    let selected = 0u64
+    let query = ""
+    let first = true
+    while Gtk.visible(popup) != 0 {
+        if pressed(cancel) { break }
+        let text = Gtk.query(input).to_str() ?? ""
+        let redraw = first || text != query
+        if redraw {
+            first = false
+            selected = 0
+            query = text
+            matches.clear()
+            for i in 0u64..d.tools.len() {
+                let t = d.tools[i]
+                if t.action == .Palette || (!blood && blood_command(t.action)) { continue }
+                if matches_command(t.name, query) { matches.push(i) }
+            }
+        }
+        let n = matches.len()
+        if pressed(down) && n > 0 { selected = (selected + 1) % n; redraw = true }
+        if pressed(up) && n > 0 { selected = (selected + n - 1) % n; redraw = true }
+        if pressed(run) && n > 0 { return .Some(d.tools[matches[selected]].action) }
+        let start = if selected >= rows.len() { selected + 1 - rows.len() } else { 0u64 }
+        if redraw { caption(count, if n == 0 { "No commands found" } else { "${selected + 1} / $n" }) }
+        for i in 0u64..rows.len() {
+            let row = rows[i]
+            if start + i >= n { Gtk.hide(row); continue }
+            let t = d.tools[matches[start + i]]
+            if pressed(row) { return .Some(t.action) }
+            if redraw {
+                Gtk.name(row, if start + i == selected { c"chosen" } else { c"option" })
+                caption(names[i], t.name)
+                caption(shortcuts[i], if t.action == .NextTab { "Ctrl+Tab" } else if t.action == .PrevTab { "Ctrl+Shift+Tab" } else { t.keys.clone() })
+                Gtk.show(row)
+            }
+        }
+        let _ = Gtk.step(1)
+    }
+    .None
+}

@@ -1,7 +1,12 @@
 namespace aorta
 
+struct TreeRow {
+    path: str, label: u64, depth: i32, folder: bool
+}
+
 struct Explorer {
-    folder: str = "", list: u64 = 0, entries: Vec<std.sys.DirEntry> = []
+    folder: str = "", list: u64 = 0, rows: Vec<TreeRow> = [],
+    expanded: Set<str> = Set.new<str>(), current: u64 = 0
 }
 
 fn directory(path: str) -> Option<Vec<std.sys.DirEntry>> needs { std.sys.Fs } {
@@ -15,50 +20,90 @@ fn directory(path: str) -> Option<Vec<std.sys.DirEntry>> needs { std.sys.Fs } {
     .Some(sorted)
 }
 
+fn Explorer.populate(mut files: Explorer, entries: Vec<std.sys.DirEntry>, folder: str, depth: i32, start: u64) needs { Gtk, std.sys.Fs } {
+    let index = start
+    for entry in entries {
+        let path = std.path.join(folder, entry.name)
+        let dir = entry.kind == .Dir
+        let label = Gtk.label(c"")
+        Gtk.align(label, 0.0)
+        Gtk.ellipsis(label, 2)
+        Gtk.inset(label, depth * 15)
+        if dir { Gtk.name(label, c"directory") }
+        let prefix = if dir { "▸   " } else { "${file_icon(entry.name)}   " }
+        caption(label, "$prefix${entry.name}")
+        provide { std.mem.Arena } { Gtk.tip(label, std.ffi.CStr.from_str(path) ?? c"") }
+        files.rows.insert(index, TreeRow { path: path.clone(), label, depth, folder: dir }) ?? { Gtk.destroy(label); return }
+        Gtk.list_insert(files.list, label, index.to_i32())
+        index += 1
+        if dir && files.expanded.contains(path) {
+            if directory(path) is .Some(children) {
+                caption(label, "▾   ${entry.name}")
+                let before = files.rows.len()
+                files.populate(children, path, depth + 1, index)
+                index += files.rows.len() - before
+            } else { let _ = files.expanded.remove(path) }
+        }
+    }
+}
+
 fn Explorer.browse(mut files: Explorer, d: Desktop, path: str, mut e: Editor) needs { Gtk, std.sys.Fs } {
     let folder = std.sys.Fs.resolve(if path.is_empty() { "." } else { path.clone() }) ?? { e.notice = "Cannot resolve folder"; return }
     let .Some(entries) = directory(folder) else { e.notice = "Cannot read $folder"; return }
     if files.list != 0 { Gtk.destroy(files.list) }
-    files.folder = folder
-    files.entries = move entries
+    if files.folder != folder { files.expanded = Set.new<str>() }
+    files.folder = folder.clone()
+    files.rows.clear()
+    files.current = 0
     files.list = Gtk.list()
     Gtk.name(files.list, c"files")
     Gtk.pack(d.browser, files.list, 1, 1, 0)
-    let name = std.path.file_name(files.folder) ?? "/"
-    caption(d.folder, name)
-    provide { std.mem.Arena } {
-        Gtk.tip(d.folder, std.ffi.CStr.from_str(files.folder) ?? c"Folder")
-    }
-    for entry in files.entries {
-        let label = Gtk.label(c"")
-        Gtk.align(label, 0.0)
-        Gtk.ellipsis(label, 2)
-        let prefix = if entry.kind == .Dir { "▸   " } else if entry.name.ends_with(".blood") { "◇   " } else { "·    " }
-        caption(label, "$prefix${entry.name}")
-        if entry.kind == .Dir { Gtk.name(label, c"directory") }
-        if std.path.join(files.folder, entry.name) == e.path { Gtk.name(label, c"current") }
-        Gtk.add(files.list, label)
-    }
+    files.populate(entries, folder, 0, 0)
+    files.mark(e.path)
     Gtk.show(files.list)
 }
 
-fn Explorer.pick(mut files: Explorer, d: Desktop, mut e: Editor) -> bool needs { Gtk, std.sys.Fs, std.os.Libc } {
+fn Explorer.mark(mut files: Explorer, path: str) needs { Gtk } {
+    if files.current != 0 { Gtk.name(files.current, c"file"); files.current = 0 }
+    for row in files.rows {
+        if row.path == path {
+            files.current = row.label
+            Gtk.name(files.current, c"current")
+            break
+        }
+    }
+}
+
+fn Explorer.toggle(mut files: Explorer, index: u64, mut e: Editor) needs { Gtk, std.sys.Fs } {
+    let row = files.rows[index].clone()
+    let name = std.path.file_name(row.path) ?? row.path.clone()
+    let start = index + 1
+    if files.expanded.contains(row.path) {
+        let _ = files.expanded.remove(row.path)
+        caption(row.label, "▸   $name")
+        // Visible descendants are contiguous. Keep nested expansion choices.
+        while start < files.rows.len() && files.rows[start].depth > row.depth {
+            let child = files.rows.remove(start) ?? { break }
+            if files.current == child.label { files.current = 0 }
+            Gtk.destroy(Gtk.parent(child.label))
+        }
+    } else {
+        let .Some(entries) = directory(row.path) else { e.notice = "Cannot read ${row.path}"; return }
+        let _ = files.expanded.insert(row.path.clone())
+        caption(row.label, "▾   $name")
+        files.populate(entries, row.path, row.depth + 1, start)
+        files.mark(e.path)
+        Gtk.show(files.list)
+    }
+}
+
+fn Explorer.pick(mut files: Explorer, mut d: Desktop, mut e: Editor) -> bool needs { Gtk, std.sys.Fs } {
     if files.list == 0 { return false }
     let row = Gtk.selected(files.list)
     if row == 0 { return false }
     let index = Gtk.row_index(row).to_u64()
     Gtk.clear_selection(files.list)
-    let path = std.path.join(files.folder, files.entries[index].name)
-    if files.entries[index].kind == .Dir { files.browse(d, path, mut e) }
-    else if d.open_file(mut e, path) { files.browse(d, std.path.parent(path) ?? ".", mut e) }
-    true
-}
-
-fn Desktop.open_file(d: Desktop, mut e: Editor, path: str) -> bool needs { Gtk, std.sys.Fs, std.os.Libc } {
-    if path == e.path { return false }
-    if !d.confirm(mut e) { return false }
-    let .Some(file) = load(path) else { e.notice = "Expected a regular UTF-8 text file"; return false }
-    e = move file
-    d.display(e.doc, true)
+    if files.rows[index].folder { files.toggle(index, mut e) }
+    else if d.open_file(mut e, files.rows[index].path.clone()) { files.mark(e.path) }
     true
 }

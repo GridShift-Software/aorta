@@ -1,0 +1,75 @@
+namespace aorta
+
+test "workspace edits respect UTF-16, preserve CRLF and reject stale ranges" {
+    let range = "{\"start\":{\"line\":0,\"character\":3},\"end\":{\"line\":0,\"character\":6}}"
+    let edit = "{\"range\":$range,\"newText\":\"sum\"}"
+    let text = "🌍 add\r\n"
+    let list = std.json.Cursor.new("[$edit]")
+    assert (patched(text, list, "add")? ?? "") == "🌍 sum\r\n"
+    assert patched(text, list, "old")?.is_none()
+    assert patched(text, std.json.Cursor.new("[$edit,$edit]"), "")?.is_none()
+}
+
+test "stale references, completions and rename replies cannot affect a later revision" {
+    let e = sample("add")
+    let c = Client { path: e.path.clone(), ready: true, opened: true, enhanced: true }
+    c.extra.request = 8
+    c.extra.action = .Rename
+    c.extra.completion_id = 9
+    c.changed(mut e)
+    c.receive(mut e, "{\"id\":8,\"result\":{\"changes\":{}}}")?
+    c.receive(mut e, "{\"id\":9,\"result\":[{\"label\":\"old\"}]}")?
+    assert c.extra.changes.is_empty() && c.extra.items.is_none()
+    c.extra.action = .References
+    c.extra.request = 10
+    c.receive(mut e, "{\"id\":10,\"result\":[]}")?
+    assert e.notice == "No results" && c.destination.is_none()
+}
+
+test "Blood Platelet shows field and standard library docs, indexes peers and resolves export aliases" {
+    provide { std.sys.Host } {
+        if tools_directory().is_empty() { return }
+        let dir = std.r#test.TempDir.with_prefix("aorta-platelet-")?
+        defer dir.close()?
+        std.sys.write_text(dir.join("package.blood")?, "Package { name: \"demo\" }")?
+        std.sys.write_text(dir.join("peer.blood")?, "namespace demo\nfn peer() { schedule(2) }\n")?
+        let e = sample("namespace demo\nstruct Job { seconds: u64 }\n@export(\"other_name\")\npub fn schedule(n: u64) -> u64 { n }\nfn runtime(job: Job) -> u64 { job.seconds }\nfn test() { schedule(1) }\nfn clock() -> u64 needs { std.sys.Clock } { std.sys.Clock.now() }\n")
+        e.path = dir.join("main.blood")?
+        std.sys.write_text(e.path, e.doc.text)?
+        let c = Client {}
+        let process: Option<std.sys.IoChild> = .None
+        defer shutdown(move process, mut c.wire)
+        let deadline = std.perf.now_ns() + 8000000000
+        let phase = 0u64
+        while std.perf.now_ns() < deadline {
+            process = service_turn(move process, mut c, mut e, dir.path())
+            assert process.is_some()
+            if phase == 0 && c.ready {
+                assert c.enhanced
+                c.hover_id = c.query("textDocument/hover", position(e.doc.text, e.doc.text.find("now()")?))
+                c.definition_id = c.query("textDocument/definition", position(e.doc.text, e.doc.text.find("other_name")?))
+                phase = 1
+            }
+            if phase == 1 && c.tip.contains("Nanoseconds") && c.destination.is_some() {
+                let .Some(target) = c.destination.take() else { return }
+                assert target.pos.line == 3 && c.tip.contains("fn now()")
+                c.tip = ""
+                c.hover_id = c.query("textDocument/hover", position(e.doc.text, e.doc.text.find("job.seconds")? + 5))
+                phase = 2
+            }
+            if phase == 2 && !c.extra.lenses.is_empty() && c.extra.lenses[0].title == "2 references" && !c.tip.is_empty() {
+                assert c.tip.contains("struct Job") && c.tip.contains("←")
+                assert !c.extra.hints.is_empty()
+                let p = c.extra.lenses[0].pos
+                c.ask(mut e, .References, p, "")
+                phase = 3
+            }
+            if phase == 3 && c.extra.results {
+                assert c.extra.hits.len() == 2
+                phase = 4
+                break
+            }
+        }
+        assert phase == 4
+    }
+}
