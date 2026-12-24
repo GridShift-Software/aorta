@@ -1,0 +1,76 @@
+namespace aorta
+
+test "appearance defaults to Pulse with opt-in animation and round trips all six combinations" {
+    assert preferences("") == Preferences {}
+    assert preferences("theme=unknown\ninsane=yes\n") == Preferences {}
+    assert preferences("insane=true\ntheme=bone\ninsane=false\n") == Preferences { theme: 2 }
+    for i in 0u64..3 {
+        for intense in [false, true] {
+            let settings = Preferences { theme: i, insane: intense }
+            assert preferences(settings.serialize()) == settings
+        }
+    }
+}
+
+test "appearance persists outside the workspace and replaces an older selection" {
+    provide { std.sys.Host, std.os.Libc } {
+        let dir = std.r#test.TempDir.with_prefix("aorta-theme-")?
+        defer dir.close()?
+        let file = dir.join("aorta/appearance")?
+        let settings = Preferences { theme: 1, insane: true }
+        assert settings.write(file)
+        assert preferences(std.sys.Fs.read_text(file)?) == settings
+        let defaults = Preferences {}
+        assert defaults.write(file)
+        assert preferences(std.sys.Fs.read_text(file)?) == defaults
+    }
+}
+
+test "heartbeat has two contractions, a resting interval and a continuous loop" {
+    assert heartbeat(0.14) > 0.99
+    assert heartbeat(0.35) > 0.5 && heartbeat(0.35) < 0.54
+    assert heartbeat(0.7) == 0.0
+    assert heartbeat(0.0) == heartbeat(1.0)
+    for i in 0u64..1000 {
+        assert scatter(i) >= 0.0 && scatter(i) < 1.0
+    }
+}
+
+test "rain stays spread across the sidebar and editor and changes position only between falls" {
+    for count in [60u64, 310u64] {
+        for i in 0u64..count {
+            let x = rain_column(i, count, 0.0)
+            let next = rain_column(i, count, 1.0)
+            assert x == rain_column(i, count, 0.999)
+            assert x != next
+            for u in [x, next] {
+                assert i.to_f64() < u * count.to_f64() && u * count.to_f64() < (i + 1).to_f64()
+            }
+        }
+    }
+}
+
+test "changing theme and motion preserves the active buffer and undo history" {
+    provide { Gtk } {
+        if Gtk.init(0, 0) == 0 { return }
+        let d = build_window()
+        defer Gtk.unref(d.changed)
+        defer Gtk.destroy(d.window)
+        let e = sample("fn pulse() {}")
+        d.display(e, true)
+        let buf = d.page.buf
+        Gtk.insert_cursor(buf, c"pub ", -1)
+        d.sync(mut e)
+        for i in 0u64..3 {
+            assert load_css(d.ui.provider, i)
+            d.apply_theme(Preferences { theme: i, insane: i == 1 })
+            assert d.page.buf == buf
+            assert (Gtk.visible(d.ui.canvas) != 0) == (i == 1)
+            assert Gtk.visible(d.ui.controls) == 0
+            assert Gtk.visible(d.changed) == 0
+        }
+        Gtk.undo(buf)
+        d.sync(mut e)
+        assert e.doc.text == e.saved
+    }
+}

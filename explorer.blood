@@ -1,7 +1,7 @@
 namespace aorta
 
 struct TreeRow {
-    path: str, label: u64, depth: i32, folder: bool
+    path: str, label: u64, glyph: u64, depth: i32, folder: bool
 }
 
 struct Explorer {
@@ -28,17 +28,24 @@ fn Explorer.populate(mut files: Explorer, entries: Vec<std.sys.DirEntry>, folder
         let label = Gtk.label(c"")
         Gtk.align(label, 0.0)
         Gtk.ellipsis(label, 2)
-        Gtk.inset(label, depth * 15)
+        let line = Gtk.box_new(0, 9)
+        let glyph = if is_blood(entry.name) && !dir { drawing(3, 18, -1) } else { Gtk.label(c"") }
+        Gtk.request(glyph, 18, -1)
+        Gtk.inset(glyph, 14 + depth * 15)
+        if dir { caption(glyph, "▸") }
+        else if !is_blood(entry.name) { caption(glyph, file_icon(entry.name)) }
+        Gtk.name(glyph, c"filetype")
+        Gtk.pack(line, glyph, 0, 0, 0)
+        Gtk.pack(line, label, 1, 1, 0)
         if dir { Gtk.name(label, c"directory") }
-        let prefix = if dir { "▸   " } else { "${file_icon(entry.name)}   " }
-        caption(label, "$prefix${entry.name}")
+        caption(label, entry.name)
         provide { std.mem.Arena } { Gtk.tip(label, std.ffi.CStr.from_str(path) ?? c"") }
-        files.rows.insert(index, TreeRow { path: path.clone(), label, depth, folder: dir }) ?? { Gtk.destroy(label); return }
-        Gtk.list_insert(files.list, label, index.to_i32())
+        files.rows.insert(index, TreeRow { path: path.clone(), label, glyph, depth, folder: dir }) ?? { Gtk.destroy(line); return }
+        Gtk.list_insert(files.list, line, index.to_i32())
         index += 1
         if dir && files.expanded.contains(path) {
             if directory(path) is .Some(children) {
-                caption(label, "▾   ${entry.name}")
+                caption(glyph, "▾")
                 let before = files.rows.len()
                 files.populate(children, path, depth + 1, index)
                 index += files.rows.len() - before
@@ -53,6 +60,7 @@ fn Explorer.browse(mut files: Explorer, d: Desktop, path: str, mut e: Editor) ne
     if files.list != 0 { Gtk.destroy(files.list) }
     if files.folder != folder { files.expanded = Set.new<str>() }
     files.folder = folder.clone()
+    caption(d.root_name, std.path.file_name(folder) ?? folder.clone())
     files.rows.clear()
     files.current = 0
     files.list = Gtk.list()
@@ -64,11 +72,11 @@ fn Explorer.browse(mut files: Explorer, d: Desktop, path: str, mut e: Editor) ne
 }
 
 fn Explorer.mark(mut files: Explorer, path: str) needs { Gtk } {
-    if files.current != 0 { Gtk.name(files.current, c"file"); files.current = 0 }
+    if files.current != 0 { Gtk.name(Gtk.parent(files.current), c"file"); files.current = 0 }
     for row in files.rows {
         if row.path == path {
             files.current = row.label
-            Gtk.name(files.current, c"current")
+            Gtk.name(Gtk.parent(files.current), c"current")
             break
         }
     }
@@ -76,21 +84,20 @@ fn Explorer.mark(mut files: Explorer, path: str) needs { Gtk } {
 
 fn Explorer.toggle(mut files: Explorer, index: u64, mut e: Editor) needs { Gtk, std.sys.Fs } {
     let row = files.rows[index].clone()
-    let name = std.path.file_name(row.path) ?? row.path.clone()
     let start = index + 1
     if files.expanded.contains(row.path) {
         let _ = files.expanded.remove(row.path)
-        caption(row.label, "▸   $name")
+        caption(row.glyph, "▸")
         // Visible descendants are contiguous. Keep nested expansion choices.
         while start < files.rows.len() && files.rows[start].depth > row.depth {
             let child = files.rows.remove(start) ?? { break }
             if files.current == child.label { files.current = 0 }
-            Gtk.destroy(Gtk.parent(child.label))
+            Gtk.destroy(Gtk.parent(Gtk.parent(child.label)))
         }
     } else {
         let .Some(entries) = directory(row.path) else { e.notice = "Cannot read ${row.path}"; return }
         let _ = files.expanded.insert(row.path.clone())
-        caption(row.label, "▾   $name")
+        caption(row.glyph, "▾")
         files.populate(entries, row.path, row.depth + 1, start)
         files.mark(e.path)
         Gtk.show(files.list)

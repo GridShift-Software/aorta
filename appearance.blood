@@ -1,0 +1,252 @@
+namespace aorta
+
+// The preferences file contains two independent settings. Ignore unknown
+// lines and never opt into intense motion because of a malformed setting.
+@derive(Copy, Eq)
+struct Preferences { theme: u64 = 0, insane: bool = false }
+
+fn preferences(text: str) -> Preferences {
+    let settings = Preferences {}
+    for line in text.lines() {
+        match line.trim() {
+            "theme=pulse" => settings.theme = 0,
+            "theme=vein" => settings.theme = 1,
+            "theme=bone" => settings.theme = 2,
+            "insane=true" => settings.insane = true,
+            "insane=false" => settings.insane = false,
+            _ => {}
+        }
+    }
+    settings
+}
+
+fn Preferences.serialize(settings: Preferences) -> str {
+    let id = ["pulse", "vein", "bone"]
+    "theme=${id[settings.theme]}\ninsane=${settings.insane}\n"
+}
+
+fn preferences_path() -> str needs { std.sys.Env } {
+    let dir = std.os.env("XDG_CONFIG_HOME") ?? ""
+    if !dir.starts_with("/") {
+        let home = std.os.env("HOME") ?? ""
+        if !home.starts_with("/") { return "" }
+        dir = std.path.join(home, ".config")
+    }
+    std.path.join(dir, "aorta/appearance")
+}
+
+fn Preferences.write(settings: Preferences, path: str) -> bool needs { std.sys.Fs, std.os.Libc } {
+    let dir = std.path.parent(path) ?? { return false }
+    std.sys.Fs.make_dir_all(dir) ?? { return false }
+    std.os.save_atomic(path, settings.serialize()) ?? { return false }
+    true
+}
+
+struct Appearance {
+    provider: u64, button: u64, rows: Vec<u64>, toggle: u64, logo: u64,
+    canvas: u64, controls: u64, monitor: u64,
+    settings: Preferences = Preferences {}, frame: u64 = 0
+}
+
+fn appearance(bar: u64, sidebar: u64, stack: u64, logo: u64, tools: Vec<Tool>) -> Appearance needs { Gtk } {
+    let button = Gtk.menu_button()
+    Gtk.name(button, c"theme")
+    Gtk.button_text(button, c"Theme  ▾")
+    Gtk.tip(button, c"Theme and motion settings")
+    Gtk.pack_end(bar, button, 0, 0, 0)
+    let popup = Gtk.popover(button)
+    Gtk.name(popup, c"appearance")
+    Gtk.attach(button, popup)
+    let options = Gtk.box_new(1, 3)
+    Gtk.request(options, 234, -1)
+    Gtk.add(popup, options)
+    let title = Gtk.label(c"COLOR THEME")
+    Gtk.align(title, 0.0)
+    Gtk.name(title, c"section")
+    Gtk.pack(options, title, 0, 1, 0)
+    let rows: Vec<u64> = []
+    let names = [c"Pulse", c"Vein", c"Bone"]
+    let samples = [c"pulse", c"vein", c"bone"]
+    for i in 0u64..3 {
+        let row = Gtk.button(c"")
+        Gtk.destroy(Gtk.child(row))
+        let line = Gtk.box_new(0, 12)
+        let swatch = Gtk.label(c"Aa")
+        Gtk.name(swatch, samples[i])
+        Gtk.pack(line, swatch, 0, 0, 0)
+        let name = Gtk.label(names[i])
+        Gtk.align(name, 0.0)
+        Gtk.pack(line, name, 1, 1, 0)
+        let check = Gtk.label(c"✓")
+        Gtk.name(check, c"tick")
+        Gtk.pack(line, check, 0, 0, 0)
+        Gtk.add(row, line)
+        Gtk.pack(options, row, 0, 1, 0)
+        rows.push(row)
+    }
+    let motion = Gtk.box_new(0, 8)
+    Gtk.name(motion, c"motion")
+    let label = Gtk.label(c"Insane Mode")
+    Gtk.align(label, 0.0)
+    let toggle = Gtk.switch_new()
+    Gtk.tip(toggle, c"Blood rain and faster pulses. The ECG responds as you type.")
+    Gtk.pack(motion, label, 1, 1, 0)
+    Gtk.pack(motion, toggle, 0, 0, 0)
+    Gtk.pack(options, motion, 0, 1, 0)
+    Gtk.show(options)
+    // Paint on the box before its native children. A sibling drawing area
+    // can otherwise obscure the buttons in a separate GDK window on X11.
+    let canvas = Gtk.box_new(1, 0)
+    let _ = Gtk.on_draw(canvas, c"draw", Gtk.draw_callback(), 0, 0, 0)
+    Gtk.layer(stack, canvas)
+    let controls = Gtk.box_new(1, 6)
+    Gtk.name(controls, c"launch")
+    Gtk.h_align(controls, 3)
+    Gtk.v_align(controls, 3)
+    Gtk.above(controls, 266)
+    Gtk.pack(canvas, controls, 1, 1, 0)
+    let wordmark = Gtk.label(c"AORTA")
+    Gtk.name(wordmark, c"wordmark")
+    Gtk.pack(controls, wordmark, 0, 0, 0)
+    for t in tools {
+        if t.action == .New || t.action == .Open || t.action == .Folder || t.action == .Palette {
+            launch_action(controls, t)
+        }
+    }
+    let monitor = drawing(1, -1, 116)
+    Gtk.pack(sidebar, monitor, 0, 1, 0)
+    let provider = Gtk.css()
+    Gtk.install(Gtk.screen(), provider, 600)
+    Gtk.unref(provider)
+    Appearance { provider, button, rows, toggle, logo, canvas, controls, monitor }
+}
+
+fn launch_action(controls: u64, tool: Tool) needs { Gtk } {
+    let button = Gtk.button(c"")
+    Gtk.destroy(Gtk.child(button))
+    let line = Gtk.box_new(0, 12)
+    let icon = if tool.action == .New { c"＋" } else if tool.action == .Open { c"↗" }
+        else if tool.action == .Folder { c"▸" } else { c"›_" }
+    let glyph = Gtk.label(icon)
+    Gtk.request(glyph, 20, -1)
+    Gtk.name(glyph, c"glyph")
+    Gtk.pack(line, glyph, 0, 0, 0)
+    let name = Gtk.label(c"")
+    Gtk.align(name, 0.0)
+    caption(name, tool.name.replace("…", ""))
+    Gtk.pack(line, name, 1, 1, 0)
+    let keys = Gtk.label(c"")
+    Gtk.name(keys, c"keys")
+    caption(keys, tool.keys)
+    Gtk.pack(line, keys, 0, 0, 0)
+    Gtk.add(button, line)
+    Gtk.request(button, 310, -1)
+    Gtk.pack(controls, button, 0, 1, 0)
+    let _ = Gtk.connect(button, c"clicked", Gtk.symbol(0, c"gtk_button_clicked"), tool.button, 0, 2)
+}
+
+fn Desktop.welcome(d: Desktop) -> bool needs { Gtk } {
+    Gtk.data(d.page.buf, c"welcome") != 0
+}
+
+fn Desktop.stage(d: Desktop) needs { Gtk } {
+    let home = d.welcome()
+    let ui = d.ui
+    Gtk.show_tabs(d.book, if home { 0 } else { 1 })
+    Gtk.set_data(ui.canvas, c"welcome", if home { 1 } else { 0 })
+    Gtk.pass(Gtk.parent(ui.canvas), ui.canvas, if home { 0 } else { 1 })
+    if home || ui.settings.insane { Gtk.show(ui.canvas) } else { Gtk.hide(ui.canvas) }
+    if home {
+        Gtk.hide(ui.monitor)
+        Gtk.show(ui.controls)
+    } else {
+        Gtk.show(ui.monitor)
+        Gtk.hide(ui.controls)
+    }
+}
+
+fn Desktop.apply_theme(mut d: Desktop, settings: Preferences) needs { Gtk } {
+    d.ui.settings = settings
+    let theme = settings.theme
+    let ui = d.ui
+    let names = [c"●  Theme   ▾", c"◆  Theme   ▾", c"◐  Theme   ▾"]
+    Gtk.button_text(ui.button, names[theme])
+    Gtk.set_switch(ui.toggle, if settings.insane { 1 } else { 0 })
+    for i in 0u64..ui.rows.len() {
+        Gtk.name(ui.rows[i], if i == theme { c"chosen" } else { c"option" })
+    }
+    for panel in [ui.monitor, ui.canvas] {
+        Gtk.set_data(panel, c"theme", theme)
+        Gtk.set_data(panel, c"insane", if settings.insane { 1 } else { 0 })
+        Gtk.redraw(panel)
+    }
+    let _ = load_css(ui.provider, theme)
+    for tab in d.tabs { tab.page.style(theme) }
+    d.stage()
+}
+
+fn Desktop.animate(mut d: Desktop, edited: bool, path: str, mut e: Editor) needs { Gtk, std.sys.Fs, std.os.Libc } {
+    let settings = d.ui.settings
+    if Gtk.active(d.ui.button) != 0 {
+        for i in 0u64..d.ui.rows.len() {
+            if pressed(d.ui.rows[i]) { settings.theme = i }
+        }
+    }
+    settings.insane = Gtk.switch_on(d.ui.toggle) != 0
+    if settings != d.ui.settings {
+        d.apply_theme(settings)
+        if !settings.write(path) { e.notice = "Appearance changed for this session only"; d.refresh(e) }
+    }
+    let now = std.perf.now_ns()
+    if edited {
+        Gtk.set_data(d.ui.monitor, c"edit", now)
+        Gtk.set_data(d.ui.canvas, c"edit", now)
+    }
+    if now < d.ui.frame { return }
+    if d.welcome() { Gtk.above(d.ui.controls, welcome_margin(Gtk.height(d.ui.canvas))) }
+    d.ui.frame = now + if settings.insane { 28000000 } else { 48000000 }
+    for panel in [d.ui.monitor, d.ui.canvas] {
+        if Gtk.mapped(panel) != 0 { Gtk.redraw(panel) }
+    }
+}
+
+fn Desktop.artwork(d: Desktop) needs { Gtk, std.sys.Process, std.sys.Env, std.sys.Fs } {
+    let exe = std.sys.Process.self_path() ?? { return }
+    let dir = std.path.parent(exe) ?? { return }
+    let assets = std.path.join(dir, "assets")
+    if !(std.sys.Fs.exists(std.path.join(assets, "aorta.png")) ?? false) {
+        let data = std.os.env("XDG_DATA_HOME") ?? std.path.join(std.os.env("HOME") ?? "", ".local/share")
+        if !data.starts_with("/") { return }
+        assets = std.path.join(data, "aorta")
+    }
+    provide { std.mem.Arena } {
+        let styles = std.ffi.CStr.from_str(std.path.join(assets, "styles")) ?? { return }
+        Gtk.scheme_dir(Gtk.schemes(), styles)
+        for name in ["aorta.png", "heart.png"] {
+            let file = std.ffi.CStr.from_str(std.path.join(assets, name)) ?? { continue }
+            let image = Gtk.png(file)
+            if Gtk.image_width(image) <= 0 { Gtk.release_surface(image); continue }
+            if name == "aorta.png" { prepare_art(d.ui.logo, image, 192) }
+            else {
+                prepare_art(d.ui.canvas, image, 520)
+                prepare_art(d.ui.monitor, image, 138)
+            }
+            Gtk.release_surface(image)
+        }
+    }
+}
+
+// Filter the full-resolution source once. The animations then resample a
+// nearby size, especially important for the small, always-on ECG display.
+fn prepare_art(widget: u64, image: u64, width: i32) needs { Gtk } {
+    let scale = width.to_f64() / Gtk.image_width(image).to_f64()
+    let height = std.num.max(1, (Gtk.image_height(image).to_f64() * scale + 0.5).to_i32())
+    let bitmap = Gtk.bitmap(0, width, height)
+    if Gtk.image_width(bitmap) <= 0 { Gtk.release_surface(bitmap); return }
+    let cr = Gtk.context(bitmap)
+    Gtk.scale(cr, scale, scale)
+    Gtk.surface(cr, image, 0.0, 0.0)
+    Gtk.paint(cr)
+    Gtk.release_context(cr)
+    Gtk.own(widget, c"image", bitmap, Gtk.symbol(0, c"cairo_surface_destroy"))
+}

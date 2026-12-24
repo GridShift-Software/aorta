@@ -136,6 +136,7 @@ fn Desktop.save(d: Desktop, mut e: Editor) needs { Gtk, std.sys.Fs, std.os.Libc 
         target.doc = e.doc.clone()
         target.save()
         if target.notice.starts_with("Saved ") {
+            Gtk.set_data(d.page.buf, c"welcome", 0)
             e = move target
             set_mode(d.page.buf, e.path)
             if is_blood(e.path) { d.highlight(e.doc.text) }
@@ -170,7 +171,10 @@ fn Desktop.dispatch(mut d: Desktop, mut e: Editor, mut files: Explorer, mut c: C
         .Find => d.focus_search(),
         .FindNext => d.find(mut e, false),
         .Comment => d.toggle_comment(mut e),
-        .New => d.add_tab(mut e, empty_document()),
+        .New => {
+            if d.welcome() { Gtk.set_data(d.page.buf, c"welcome", 0) }
+            else { d.add_tab(mut e, empty_document()) }
+        },
         .Close => { let current = d.active; d.close_tab(mut e, current) },
         .PrevTab | .NextTab => {
             let n = d.tabs.len()
@@ -237,6 +241,10 @@ fn Desktop.dispatch(mut d: Desktop, mut e: Editor, mut files: Explorer, mut c: C
 
 fn desktop(mut e: Editor, folder: str, move extra: Vec<Editor>) -> u8 needs { std.sys.Env, Gtk, std.os.Libc, std.sys.Fs, std.sys.Process } {
     let d = build_window()
+    let config = preferences_path()
+    d.artwork()
+    if e.path.is_empty() { Gtk.set_data(d.page.buf, c"welcome", 1) }
+    d.apply_theme(preferences(std.sys.Fs.read_text(config) ?? ""))
     defer Gtk.unref(d.changed)
     defer Gtk.destroy(d.window)
     // Wake GTK to pump the language server even when no input is arriving.
@@ -272,10 +280,12 @@ fn desktop(mut e: Editor, folder: str, move extra: Vec<Editor>) -> u8 needs { st
             d.drain_typing()
             panel.unfold(d)
             d.sync(mut e)
+            if d.welcome() { Gtk.set_data(d.page.buf, c"welcome", 0); d.refresh(e) }
             reindex = std.perf.now_ns() + 110000000
             c.changed(mut e)
             last = -1
         }
+        d.animate(edited, config, mut e)
         let selected = Gtk.current_page(d.book)
         if selected >= 0 && selected.to_u64() != d.active {
             panel.unfold(d)
