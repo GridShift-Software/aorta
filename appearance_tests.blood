@@ -36,6 +36,20 @@ test "heartbeat has two contractions, a resting interval and a continuous loop" 
     }
 }
 
+test "rain stays spread across the sidebar and editor and changes position only between falls" {
+    for count in [60u64, 310u64] {
+        for i in 0u64..count {
+            let x = rain_column(i, count, 0.0)
+            let next = rain_column(i, count, 1.0)
+            assert x == rain_column(i, count, 0.999)
+            assert x != next
+            for u in [x, next] {
+                assert i.to_f64() < u * count.to_f64() && u * count.to_f64() < (i + 1).to_f64()
+            }
+        }
+    }
+}
+
 test "changing theme and motion preserves the active buffer and undo history" {
     provide { Gtk } {
         if Gtk.init(0, 0) == 0 { return }

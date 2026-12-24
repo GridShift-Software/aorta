@@ -89,7 +89,7 @@ fn appearance(bar: u64, sidebar: u64, stack: u64, logo: u64, tools: Vec<Tool>) -
     let label = Gtk.label(c"Insane Mode")
     Gtk.align(label, 0.0)
     let toggle = Gtk.switch_new()
-    Gtk.tip(toggle, c"Blood rain, racing pulses and reactive particles")
+    Gtk.tip(toggle, c"Blood rain and faster pulses. The ECG responds as you type.")
     Gtk.pack(motion, label, 1, 1, 0)
     Gtk.pack(motion, toggle, 0, 0, 0)
     Gtk.pack(options, motion, 0, 1, 0)

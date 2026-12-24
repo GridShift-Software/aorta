@@ -139,14 +139,21 @@ fn vessels(cr: u64, width: f64, y: f64, size: f64, time: f64, theme: u64, intens
     }
 }
 
-fn rain(cr: u64, w: f64, h: f64, time: f64, power: f64, theme: u64, welcome: bool) needs { Gtk } {
+// One drop per lane. Change its offset only when the tail has cleared the
+// bottom, so repeated falls don't light up the same columns indefinitely.
+fn rain_column(i: u64, drops: u64, travel: f64) -> f64 {
+    let offset = phase(scatter(i) + std.f64.floor(travel) * 0.61803398875)
+    (i.to_f64() + 0.15 + 0.70 * offset) / drops.to_f64()
+}
+
+fn rain(cr: u64, w: f64, h: f64, time: f64, theme: u64, welcome: bool) needs { Gtk } {
     let drops = if w < 300.0 { 60u64 } else { 310u64 }
     for i in 0u64..drops {
-        let u = scatter(i)
-        let x = u * w
         let speed = 0.23 + scatter(i + 340) * 0.88
-        let t = phase(scatter(i + 727) + time * speed)
-        let y = t * (h + 80.0)
+        let travel = scatter(i + 727) + time * speed
+        let u = rain_column(i, drops, travel)
+        let x = u * w
+        let y = phase(travel) * (h + 80.0)
         let length = 4.0 + speed * speed * 55.0
         let strength = if welcome {
             if u > 0.27 && u < 0.73 && y > h * 0.49 { 0.11 } else { 0.75 }
@@ -155,7 +162,7 @@ fn rain(cr: u64, w: f64, h: f64, time: f64, power: f64, theme: u64, welcome: boo
             if u > 0.71 { 0.10 + (u - 0.71) * 2.4 }
             else if u < 0.035 { 0.23 } else { 0.048 }
         }
-        let alpha = strength * (0.48 + speed * 0.5 + power * 0.37)
+        let alpha = strength * (0.48 + speed * 0.5)
         red(cr, theme, alpha * 0.26)
         Gtk.rect(cr, x, y - length, 0.75 + speed, length)
         Gtk.fill(cr)
@@ -163,16 +170,6 @@ fn rain(cr: u64, w: f64, h: f64, time: f64, power: f64, theme: u64, welcome: boo
         Gtk.rect(cr, x, y - length * 0.24, 0.95 + speed, length * 0.24)
         Gtk.rect(cr, x - 0.6, y - 3.0, 2.0 + speed, 3.0)
         Gtk.fill(cr)
-    }
-    if power > 0.0 {
-        for i in 0u64..70 {
-            let flight = 1.0 - power
-            let x = w - flight * scatter(i) * 200.0
-            let y = h * scatter(i + 353) + flight * flight * 125.0
-            red(cr, theme, power * 0.9)
-            Gtk.rect(cr, x, y, 2.0, 2.0 + scatter(i + 99) * 6.0)
-            Gtk.fill(cr)
-        }
     }
 }
 
@@ -236,7 +233,7 @@ fn draw_scene(w: u64, cr: u64, kind: u64) -> i32 needs { Gtk } {
     }
     if kind == 5 || kind == 2 { ecg(cr, width, height * 0.56, 8.0, 0.43, 0); return 0 }
     let now = std.perf.now_ns()
-    let t = (now % 3600000000000).to_f64() / 1000000000.0
+    let t = now.to_f64() / 1000000000.0
     let power = std.num.max(0.0, 1.0 - (now - Gtk.data(w, c"edit")).to_f64() / 550000000.0)
     let home = Gtk.data(w, c"welcome") != 0
     let intense = Gtk.data(w, c"insane") != 0
@@ -247,7 +244,7 @@ fn draw_scene(w: u64, cr: u64, kind: u64) -> i32 needs { Gtk } {
         else { Gtk.rgba(cr, 0.0, 0.0, 0.0, 1.0) }
         Gtk.paint(cr)
     }
-    if intense { rain(cr, width, height, t, power, theme, home || kind == 1) }
+    if intense { rain(cr, width, height, t, theme, home || kind == 1) }
     if home || kind == 1 { illustration(cr, image, width, height, t, theme, intense, kind == 1, power) }
     0
 }
