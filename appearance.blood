@@ -214,7 +214,8 @@ fn Desktop.artwork(d: Desktop) needs { Gtk, std.sys.Process, std.sys.Env, std.sy
     let exe = std.sys.Process.self_path() ?? { return }
     let dir = std.path.parent(exe) ?? { return }
     let assets = std.path.join(dir, "assets")
-    if !(std.sys.Fs.exists(std.path.join(assets, "aorta.png")) ?? false) {
+    let logo = "aorta-128.png"
+    if !(std.sys.Fs.exists(std.path.join(assets, logo)) ?? false) {
         let data = std.os.env("XDG_DATA_HOME") ?? std.path.join(std.os.env("HOME") ?? "", ".local/share")
         if !data.starts_with("/") { return }
         assets = std.path.join(data, "aorta")
@@ -222,11 +223,11 @@ fn Desktop.artwork(d: Desktop) needs { Gtk, std.sys.Process, std.sys.Env, std.sy
     provide { std.mem.Arena } {
         let styles = std.ffi.CStr.from_str(std.path.join(assets, "styles")) ?? { return }
         Gtk.scheme_dir(Gtk.schemes(), styles)
-        for name in ["aorta.png", "heart.png"] {
+        for name in [logo.clone(), "heart.png"] {
             let file = std.ffi.CStr.from_str(std.path.join(assets, name)) ?? { continue }
             let image = Gtk.png(file)
             if Gtk.image_width(image) <= 0 { Gtk.release_surface(image); continue }
-            if name == "aorta.png" { prepare_art(d.ui.logo, image, 192) }
+            if name == logo { prepare_art(d.ui.logo, image, 64) }
             else {
                 prepare_art(d.ui.canvas, image, 520)
                 prepare_art(d.ui.monitor, image, 138)

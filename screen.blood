@@ -16,7 +16,7 @@ fn build_window() -> Desktop needs { Gtk } {
     let bar = Gtk.box_new(0, 4)
     Gtk.name(bar, c"tools")
     Gtk.pack(root, bar, 0, 0, 0)
-    let brand = drawing(2, 96, 32)
+    let brand = drawing(2, 32, 32)
     Gtk.name(brand, c"brand")
     Gtk.pack(bar, brand, 0, 0, 0)
     let group = Gtk.accelerators()

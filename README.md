@@ -1,6 +1,6 @@
 # Aorta
 
-![Aorta logo](assets/aorta.svg)
+![Aorta logo](assets/aorta-128.png)
 
 [Release history](CHANGELOG.md) · [Contributing and Git Flow](CONTRIBUTING.md)
 
@@ -119,7 +119,7 @@ The window uses the standalone A monogram. To install the launcher and icon for 
 install -Dm755 aorta ~/.local/bin/aorta
 share="${XDG_DATA_HOME:-$HOME/.local/share}"
 data="$share/aorta"
-install -Dm644 -t "$data" assets/aorta.png assets/heart.png
+install -Dm644 -t "$data" assets/aorta-128.png assets/heart.png
 install -Dm644 -t "$data/styles" assets/styles/*.xml
 install -Dm644 assets/aorta-icon.png "$share/icons/hicolor/512x512/apps/aorta.png"
 install -Dm644 assets/aorta-128.png "$share/icons/hicolor/128x128/apps/aorta.png"
