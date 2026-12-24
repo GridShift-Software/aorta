@@ -1,6 +1,6 @@
 # Aorta
 
-![Aorta logo](assets/aorta.svg)
+![Aorta logo](assets/aorta-128.png)
 
 [Release history](CHANGELOG.md) · [Contributing and Git Flow](CONTRIBUTING.md)
 
@@ -117,13 +117,16 @@ The window uses the standalone A monogram. To install the launcher and icon for 
 
 ```sh
 install -Dm755 aorta ~/.local/bin/aorta
-data="${XDG_DATA_HOME:-$HOME/.local/share}/aorta"
-install -Dm644 -t "$data" assets/aorta.png assets/heart.png
+share="${XDG_DATA_HOME:-$HOME/.local/share}"
+data="$share/aorta"
+install -Dm644 -t "$data" assets/aorta-128.png assets/heart.png
 install -Dm644 -t "$data/styles" assets/styles/*.xml
-install -Dm644 assets/aorta-icon.svg ~/.local/share/icons/hicolor/scalable/apps/aorta.svg
-install -Dm644 assets/aorta-128.png ~/.local/share/icons/hicolor/128x128/apps/aorta.png
-install -Dm644 assets/aorta.desktop ~/.local/share/applications/aorta.desktop
+install -Dm644 assets/aorta-icon.png "$share/icons/hicolor/512x512/apps/aorta.png"
+install -Dm644 assets/aorta-128.png "$share/icons/hicolor/128x128/apps/aorta.png"
+install -Dm644 assets/aorta.desktop "$share/applications/aorta.desktop"
 ```
+
+If you installed the previous launcher, remove its old `~/.local/share/icons/hicolor/scalable/apps/aorta.svg` to prevent it from overriding the new icon. For Windows packaging, `assets/aorta.ico` contains ten sizes from 16 to 256 pixels.
 
 The integration test starts a real `blood lsp` in a temporary package. The native widget tests exercise formatting, undo, tab switching and language detection when a graphical display is available. Use Xvfb for headless verification; without a display the widget test returns early. Set `BLOOD_NO_VERDICT_CACHE=1` to force a fresh run.
 
