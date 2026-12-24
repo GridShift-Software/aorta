@@ -6,6 +6,7 @@ struct Location { path: str, pos: Position, name: str = "" }
 struct Fold { first: u64, last: u64 }
 
 struct Client {
+    single: bool = false, redraw: bool = false, index: str = "", enhanced: bool = false, extra: Extra = Extra {},
     wire: Wire = Wire {}, root: str = "", path: str = "", version: u64 = 0,
     folder: str = "", restart: bool = false,
     ready: bool = false, opened: bool = false, state: str = "Local",
@@ -34,9 +35,10 @@ fn project(directory: str) -> str needs { std.sys.Fs } {
 
 fn Client.initialize(mut c: Client) {
     let uri = std.json.encode(file_uri(c.root))
+    let options = if c.single { "{}" } else { "{\"executable\":\"blood\"}" }
     c.started = std.perf.now_ns()
     c.state = "LSP starting"
-    let _ = c.wire.request("initialize", "{\"processId\":null,\"clientInfo\":{\"name\":\"Aorta\"},\"rootUri\":$uri,\"capabilities\":{\"general\":{\"positionEncodings\":[\"utf-16\"]},\"textDocument\":{\"hover\":{\"contentFormat\":[\"markdown\",\"plaintext\"]},\"documentSymbol\":{\"hierarchicalDocumentSymbolSupport\":true},\"foldingRange\":{\"lineFoldingOnly\":true},\"publishDiagnostics\":{\"versionSupport\":true}}}}")
+    let _ = c.wire.request("initialize", "{\"processId\":null,\"clientInfo\":{\"name\":\"Aorta\"},\"rootUri\":$uri,\"initializationOptions\":$options,\"capabilities\":{\"workspace\":{\"codeLens\":{\"refreshSupport\":true}},\"general\":{\"positionEncodings\":[\"utf-16\"]},\"textDocument\":{\"hover\":{\"contentFormat\":[\"markdown\",\"plaintext\"]},\"documentSymbol\":{\"hierarchicalDocumentSymbolSupport\":true},\"foldingRange\":{\"lineFoldingOnly\":true},\"publishDiagnostics\":{\"versionSupport\":true}}}}")
 }
 
 fn Client.document(c: Client) -> str { "{\"uri\":${std.json.encode(file_uri(c.path))}}" }
@@ -48,6 +50,8 @@ fn Client.close_document(mut c: Client) {
 }
 
 fn Client.changed(mut c: Client, mut e: Editor) {
+    c.redraw = true
+    c.extra = Extra {}
     c.version += 1
     c.due = std.perf.now_ns() + 160000000
     c.hover_id = 0
@@ -81,6 +85,7 @@ fn Client.flush(mut c: Client, text: str) {
         }
         c.due = 0
         let params = "{\"textDocument\":$doc}"
+        if c.enhanced { c.annotations(text) }
         if c.can_outline { c.outline_id = c.wire.request("textDocument/documentSymbol", params) }
         if c.can_fold { c.folds_id = c.wire.request("textDocument/foldingRange", params) }
     }
@@ -121,7 +126,8 @@ fn read_symbols(items: std.json.Cursor, path: str, mut out: Vec<Location>, depth
             out.push(target)
         } else {
             let range = item.field("selectionRange") ?? item.field("range")?
-            out.push(Location { path: path.clone(), pos: read_position(range.field("start")?)?, name })
+            let title = if depth > 0 { "    $name" } else { name.clone() }
+            out.push(Location { path: path.clone(), pos: read_position(range.field("start")?)?, name: title })
             if item.opt_field("children")? is .Some(children) { read_symbols(children, path, mut out, depth + 1)? }
         }
     }
@@ -131,12 +137,20 @@ fn Client.publish(mut c: Client, mut e: Editor, params: std.json.Cursor) fails {
     if !c.opened || c.due != 0 || params.field("uri")?.as_str()? != file_uri(c.path) { return }
     if params.opt_u64("version")? is .Some(version) { if version != c.version { return } }
     let items = params.field("diagnostics")?
+    c.extra.fixes.clear()
     let findings: Vec<Issue> = []
     while findings.len() < 500 {
         let .Some(item) = items.next_elem()? else { break }
         let range = item.field("range")?
         let start = read_position(range.field("start")?)?.byte(e.doc.text)
         let end = read_position(range.field("end")?)?.byte(e.doc.text)
+        let source = item.str_or("source", "") ?? ""
+        if source == "Blood Tools" || source == "Blood Platelet" {
+            let code = item.str_or("code", "") ?? ""
+            if code == "dot" || code == "mutable" {
+                c.extra.fixes.push(Fix { start, end, json: std.text.from_utf8_slice(item.raw()?) ?? "" })
+            }
+        }
         let message = item.field("message")?.as_str()?
         let severity = if item.u64_or("severity", 1)? == 1 { "Error" } else { "Warning" }
         findings.push(Issue { start, end: if end > start { end } else { following(e.doc.text, start) }, message: "$severity: $message" })
@@ -151,6 +165,11 @@ fn Client.receive(mut c: Client, mut e: Editor, body: str) fails { std.json.Bad 
     if msg.opt_str("method")? is .Some(method) {
         if method == "textDocument/publishDiagnostics" { c.publish(mut e, msg.field("params")?)? }
         else if msg.opt_u64("id")? is .Some(id) {
+            if method == "workspace/codeLens/refresh" {
+                c.wire.frame("{\"jsonrpc\":\"2.0\",\"id\":$id,\"result\":null}")
+                if c.enhanced && c.opened && c.due == 0 { c.annotations(e.doc.text) }
+                return
+            }
             c.wire.frame("{\"jsonrpc\":\"2.0\",\"id\":$id,\"error\":{\"code\":-32601,\"message\":\"Unsupported request\"}}")
         }
         return
@@ -167,15 +186,18 @@ fn Client.receive(mut c: Client, mut e: Editor, body: str) fails { std.json.Bad 
         c.can_fold = caps.bool_or("foldingRangeProvider", false)?
         c.wire.notify("initialized", "{}")
         c.ready = true
-        c.state = "Blood LSP"
+        c.enhanced = caps.opt_field("codeLensProvider")?.is_some() && caps.bool_or("referencesProvider", false)?
+        c.state = if c.enhanced { "Platelet" } else { "Blood LSP" }
+        if c.enhanced && !c.index.is_empty() { c.wire.notify("blood/index", c.index); c.index = "" }
         c.flush(e.doc.text)
         return
     }
+    if c.enhanced && c.handle_extra(id, msg, mut e)? { return }
     if id == c.definition_id {
         c.definition_id = 0
         if msg.opt_field("result")? is .Some(result) {
             let location = result.index(0) ?? result
-            let target = read_location(location)?
+            let target = read_location(location) ?? { e.notice = "No definition found"; c.diagnostics_changed = true; return }
             if !target.path.is_empty() { c.destination = .Some(target); return }
         }
         if definition(e.doc.text, c.definition_at) is .Some(at) {
@@ -187,7 +209,7 @@ fn Client.receive(mut c: Client, mut e: Editor, body: str) fails { std.json.Bad 
     if id == c.hover_id {
         let contents = result.field("contents")?
         let text = contents.as_str() ?? contents.field("value")?.as_str()?
-        c.tip = text.replace("```blood\n", "").replace("\n```", "").replace("\n\n---\n\n", "\n\n").trim()
+        c.tip = text.replace("```blood\n", "").replace("\n```", "").replace("\n\n---\n\n", "\n────────────────────────────────\n").replace("```", "").replace("`", "").replace("**", "").trim()
     } else if id == c.outline_id || id == c.search_id {
         let symbols: Vec<Location> = []
         read_symbols(result, c.path, mut symbols, 0)?

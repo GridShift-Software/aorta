@@ -1,7 +1,7 @@
 namespace aorta
 
 struct Page {
-    view: u64, buf: u64, tags: [u64; 7], problem: u64, invisible: u64,
+    view: u64, gesture: u64, buf: u64, tags: [u64; 7], problem: u64, invisible: u64, gap: u64,
     label: u64, icon: u64, close: u64
 }
 
@@ -26,6 +26,10 @@ fn new_page(book: u64, changed: u64) -> Page needs { Gtk } {
     Gtk.top(view, 12)
     let buf = Gtk.buffer(view)
     Gtk.events(view, 4)
+    let gesture = Gtk.gesture(view)
+    Gtk.phase(gesture, 1)
+    Gtk.own(view, c"aorta-click", gesture, Gtk.symbol(0, c"g_object_unref"))
+    let gap = Gtk.underline(buf, c"lens", c"pixels-above-lines", 19, 0)
     let invisible = Gtk.underline(buf, c"fold", c"invisible", 1, 0)
     let problem = Gtk.underline(buf, c"diagnostic", c"underline", 4, 0)
     let tags = [Gtk.tag(buf, c"keyword", c"foreground", c"#ff819d", 0),
@@ -48,7 +52,7 @@ fn new_page(book: u64, changed: u64) -> Page needs { Gtk } {
     Gtk.show(box)
     Gtk.show(scroll)
     let _ = Gtk.append_page(book, scroll, box)
-    Page { view, buf, tags, invisible, problem, label, icon, close }
+    Page { view, gesture, buf, tags, invisible, problem, gap, label, icon, close }
 }
 
 fn Desktop.tab_name(d: Desktop, e: Editor) -> str {

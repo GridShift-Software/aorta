@@ -164,7 +164,14 @@ fn Desktop.dispatch(mut d: Desktop, mut e: Editor, mut files: Explorer, mut c: C
             if e.notice.starts_with("Saved ") { c.save_pending = true }
             if new_file && e.exists { files.browse(d, files.folder.clone(), mut e) }
         },
+        .References | .Implementations | .TypeDefinition | .Signature | .QuickFix | .Rename => {
+            let name = if action == .Rename && c.enhanced { rename_dialog(d, e) } else { "" }
+            if action != .Rename || !name.is_empty() || !c.enhanced {
+                c.ask(mut e, action, position(e.doc.text, e.doc.at), name)
+            }
+        },
         .Format => {
+            if c.enhanced { c.ask(mut e, action, position(e.doc.text, e.doc.at), ""); return true }
             let .Some(next) = formatted(e.doc) else { e.notice = "Skipped: ambiguous string or nesting"; return true }
             if next.text != e.doc.text {
                 e.doc = move next
@@ -198,7 +205,7 @@ fn Desktop.dispatch(mut d: Desktop, mut e: Editor, mut files: Explorer, mut c: C
     true
 }
 
-fn desktop(mut e: Editor, folder: str, move extra: Vec<Editor>) -> u8 needs { Gtk, std.os.Libc, std.sys.Fs, std.sys.Process } {
+fn desktop(mut e: Editor, folder: str, move extra: Vec<Editor>) -> u8 needs { std.sys.Env, Gtk, std.os.Libc, std.sys.Fs, std.sys.Process } {
     let d = build_window()
     defer Gtk.unref(d.changed)
     defer Gtk.destroy(d.window)
@@ -222,6 +229,9 @@ fn desktop(mut e: Editor, folder: str, move extra: Vec<Editor>) -> u8 needs { Gt
     Gtk.focus(d.page.view)
     let last = -1i32
     let items = Suggestions {}
+    let overlays = Overlays {}
+    defer overlays.clear()
+    let clicking = false
     loop {
         let edited = Gtk.visible(d.changed) != 0
         if edited {
@@ -256,7 +266,16 @@ fn desktop(mut e: Editor, folder: str, move extra: Vec<Editor>) -> u8 needs { Gt
             Gtk.focus(d.page.view)
         }
         process = service_turn(move process, mut c, mut e, files.folder)
-        if is_blood(e.path) { panel.update(d, mut c, e) }
+        overlays.update(d, mut c, mut e, panel.folded)
+        if is_blood(e.path) {
+            if !c.extra.changes.is_empty() {
+                panel.unfold(d)
+                d.revise(mut e, mut c)
+                files.mark(e.path)
+                last = -1
+            }
+            panel.update(d, mut c, e)
+        }
         if c.diagnostics_changed {
             c.diagnostics_changed = false
             d.mark_findings(e)
@@ -280,10 +299,17 @@ fn desktop(mut e: Editor, folder: str, move extra: Vec<Editor>) -> u8 needs { Gt
         Gtk.at_mark(d.page.buf, mut it, Gtk.caret(d.page.buf))
         let offset = Gtk.offset(it)
         if offset != last {
+            c.extra.completion_id = 0
+            c.extra.items = .None
+            c.extra.at = if edited && blood { offset } else { -1 }
             items = if edited { complete(e.doc.text, byte_offset(e.doc.text, offset), info.symbols, blood) } else { Suggestions {} }
             items.show(d)
             caption(d.position, "Ln ${Gtk.line(it) + 1}    Col ${Gtk.column(it) + 1}")
             last = offset
+        }
+        if blood {
+            c.assist(e.doc.text, offset)
+            if c.extra.items.take() is .Some(remote) { items = move remote; items.show(d) }
         }
         if items.accept(d) { continue }
         if pressed(d.find_exit) { Gtk.focus(d.page.view) }
@@ -294,13 +320,16 @@ fn desktop(mut e: Editor, folder: str, move extra: Vec<Editor>) -> u8 needs { Gt
             d.refresh(e)
         }
         let action: Option<Action> = .None
+        let ctrl_click = blood && control_click(d.page.gesture)
+        if ctrl_click && !clicking && info.last >= 0 { action = .Some(.Definition) }
+        clicking = ctrl_click
         if Gtk.visible(d.window) == 0 { Gtk.show(d.window); action = .Some(.Quit) }
         for t in d.tools {
             if Gtk.active(t.button) != 0 { Gtk.reset(t.button, 0); action = .Some(t.action) }
         }
         if action is .Some(.Palette) { action = d.palette(blood); Gtk.focus(d.page.view) }
         if action is .Some(command) {
-            e.doc.at = byte_offset(e.doc.text, offset)
+            e.doc.at = byte_offset(e.doc.text, if ctrl_click && info.last >= 0 { info.last } else { offset })
             last = -1
             if !d.dispatch(mut e, mut files, mut c, mut panel, command) { return 0 }
             files.mark(e.path)

@@ -1,10 +1,11 @@
 namespace aorta
 
 @derive(Copy, Eq)
-enum Action { Find, FindNext, Comment, Palette, New, Close, NextTab, PrevTab, Fold, Open, Folder, Up, Refresh, Save, Format, Check, Lint, Next, Definition, Quit }
+enum Action { References, Implementations, TypeDefinition, Signature, Rename, QuickFix, Find, FindNext, Comment, Palette, New, Close, NextTab, PrevTab, Fold, Open, Folder, Up, Refresh, Save, Format, Check, Lint, Next, Definition, Quit }
 struct Tool { item: u64 = 0, button: u64, action: Action, name: str, keys: str }
 
 fn blood_command(a: Action) -> bool {
+    a == .References || a == .Implementations || a == .TypeDefinition || a == .Signature || a == .Rename || a == .QuickFix ||
     a == .Format || a == .Check || a == .Lint || a == .Next || a == .Definition || a == .Fold
 }
 
@@ -49,6 +50,12 @@ fn menus(bar: u64, group: u64) -> Vec<Tool> needs { Gtk } {
     command(mut tools, bar, code, group, .Lint, c"Lint File", "Ctrl+L", 'l', 4)
     command(mut tools, bar, code, group, .Next, c"Next Diagnostic", "F8", 65477, 0)
     command(mut tools, bar, code, group, .Definition, c"Go to Definition", "Ctrl+D", 'd', 4)
+    command(mut tools, bar, code, group, .TypeDefinition, c"Go to Type Definition", "Ctrl+Shift+D", 'd', 5)
+    command(mut tools, bar, code, group, .References, c"Find References", "Shift+F12", 65481, 1)
+    command(mut tools, bar, code, group, .Implementations, c"Go to Implementations", "Ctrl+F12", 65481, 4)
+    command(mut tools, bar, code, group, .Signature, c"Signature Help", "Ctrl+Shift+Space", 32, 5)
+    command(mut tools, bar, code, group, .Rename, c"Rename Symbol…", "F2", 65471, 0)
+    command(mut tools, bar, code, group, .QuickFix, c"Quick Fix", "Ctrl+.", '.', 4)
     command(mut tools, bar, code, group, .Fold, c"Toggle Fold", "Ctrl+E", 'e', 4)
     command(mut tools, bar, view, group, .NextTab, c"Next Tab", "Ctrl+Page Down", 65366, 4)
     command(mut tools, bar, view, group, .PrevTab, c"Previous Tab", "Ctrl+Page Up", 65365, 4)

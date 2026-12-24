@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Integrate optional Blood Platelet with enhanced hover docs, reference and implementation counts, signature help, parameter hints, navigation, completion, formatting, quick fixes and workspace rename.
+
 - Add multi-file tabs, independent undo history, unsaved markers and multi-file launch.
 - Replace the toolbar with File, Code and View menus and a searchable command palette.
 - Add multi-language syntax highlighting, word completion, search and line commenting.

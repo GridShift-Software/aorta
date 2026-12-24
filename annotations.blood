@@ -1,0 +1,110 @@
+namespace aorta
+
+// Decorations live in the text window, never in the document or undo stack.
+@derive(Copy)
+struct Decoration {
+    widget: u64, pos: Position, action: Action, shift: i32 = 0,
+    x: i32 = -1000, y: i32 = -1000
+}
+struct Overlays {
+    scroll_x: i32 = 0, scroll_y: i32 = 0, height: i32 = -1, folded: bool = false,
+    buf: u64 = 0, gap: u64 = 0, rows: Vec<Decoration> = [] }
+
+fn Overlays.clear(mut marks: Overlays) needs { Gtk } {
+    if marks.buf == 0 { return }
+    for row in marks.rows { Gtk.destroy(row.widget); Gtk.unref(row.widget) }
+    marks.rows.clear()
+    let a = [0u64; 16]
+    let b = [0u64; 16]
+    Gtk.bounds(marks.buf, mut a, mut b)
+    Gtk.remove(marks.buf, marks.gap, a, b)
+    Gtk.unref(marks.buf)
+    marks.buf = 0
+}
+
+fn Overlays.build(mut marks: Overlays, page: Page, extra: Extra) needs { Gtk } {
+    marks.height = -1
+    marks.buf = Gtk.sink(page.buf)
+    marks.gap = page.gap
+    let previous = -1i32
+    for lens in extra.lenses {
+        let line = lens.pos.line.to_i32()
+        let shift = if previous == line { 140 } else { 0 }
+        if previous != line {
+            let a = [0u64; 16]
+            Gtk.at_line(page.buf, mut a, line)
+            let b = a
+            let _ = Gtk.next_char(mut b)
+            Gtk.apply(page.buf, page.gap, a, b)
+        }
+        previous = line
+        let button = Gtk.sink(Gtk.button(c""))
+        Gtk.name(button, c"lens")
+        provide { std.mem.Arena } { Gtk.button_text(button, std.ffi.CStr.from_str(lens.title) ?? c"") }
+        Gtk.child_at(page.view, button, 2, -1000, -1000)
+        let action = if lens.implementation { Action.Implementations } else { Action.References }
+        marks.rows.push(Decoration { widget: button, pos: lens.pos, action, shift })
+    }
+    let i = 0u64
+    while i < extra.hints.len() {
+        let pos = extra.hints[i].pos
+        let title = ""
+        while i < extra.hints.len() && extra.hints[i].pos.line == pos.line {
+            title.push("  ${extra.hints[i].name}")
+            i += 1
+        }
+        let label = Gtk.sink(Gtk.label(c""))
+        Gtk.name(label, c"hint")
+        caption(label, title)
+        Gtk.child_at(page.view, label, 2, -1000, -1000)
+        marks.rows.push(Decoration { widget: label, pos, action: .Signature })
+    }
+}
+
+fn Overlays.update(mut marks: Overlays, d: Desktop, mut c: Client, mut e: Editor, folded: bool) needs { Gtk } {
+    if c.redraw || (marks.buf != 0 && marks.buf != d.page.buf) {
+        marks.clear()
+        c.redraw = false
+        if !c.extra.lenses.is_empty() || !c.extra.hints.is_empty() { marks.build(d.page, c.extra) }
+    }
+    if marks.rows.is_empty() { return }
+    let viewport = [0i32; 4]
+    Gtk.viewport(d.page.view, mut viewport)
+    let height = Gtk.height(d.page.view)
+    let layout = marks.scroll_x != viewport[0] || marks.scroll_y != viewport[1] || marks.height != height || marks.folded != folded
+    marks.scroll_x = viewport[0]
+    marks.scroll_y = viewport[1]
+    marks.height = height
+    marks.folded = folded
+    for i in 0u64..marks.rows.len() {
+        let row = marks.rows[i]
+        let hint = row.action == .Signature
+        if !hint && pressed(row.widget) {
+            c.ask(mut e, row.action, row.pos, "")
+            d.refresh(e)
+            Gtk.focus(d.page.view)
+        }
+        if !layout { continue }
+        let it = [0u64; 16]
+        Gtk.at_line(d.page.buf, mut it, row.pos.line.to_i32())
+        if hint { let _ = Gtk.to_end(mut it) }
+        let rect = [0i32; 4]
+        Gtk.iter_rect(d.page.view, it, mut rect)
+        let x = 0i32
+        let y = 0i32
+        Gtk.from_buffer(d.page.view, 2, rect[0], rect[1], mut x, mut y)
+        // GTK adds the view margins again when positioning a text-window child.
+        y -= Gtk.top_margin(d.page.view)
+        if hint { x += 4 } else { y -= 18; x += row.shift }
+        if y < -16 || y > height || Gtk.tagged(it, d.page.invisible) != 0 {
+            x = -1000
+            y = -1000
+        }
+        if Gtk.visible(row.widget) == 0 { Gtk.show(row.widget) }
+        if x != row.x || y != row.y {
+            Gtk.move_child(d.page.view, row.widget, x, y)
+            marks.rows[i].x = x
+            marks.rows[i].y = y
+        }
+    }
+}

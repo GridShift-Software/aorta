@@ -9,6 +9,7 @@ fn Panel.update(mut panel: Panel, d: Desktop, mut c: Client, e: Editor) needs { 
     let now = std.perf.now_ns()
     let text = Gtk.query(d.search).to_str() ?? ""
     if text != panel.query {
+        c.extra.results = false
         panel.query = text
         panel.due = now + 140000000
         c.search_id = 0
@@ -34,7 +35,7 @@ fn Panel.update(mut panel: Panel, d: Desktop, mut c: Client, e: Editor) needs { 
         panel.list = Gtk.list()
         Gtk.name(panel.list, c"symbols")
         Gtk.pack(d.results, panel.list, 1, 1, 0)
-        panel.rows = if panel.query.is_empty() { c.outline.clone() } else { c.matches.clone() }
+        panel.rows = if c.extra.results { c.extra.hits.clone() } else if panel.query.is_empty() { c.outline.clone() } else { c.matches.clone() }
         if panel.rows.is_empty() {
             let label = if !c.ready { Gtk.label(c"Local tools only") }
                 else if !c.opened { Gtk.label(c"Open a Blood source file") }
@@ -46,7 +47,7 @@ fn Panel.update(mut panel: Panel, d: Desktop, mut c: Client, e: Editor) needs { 
             let label = Gtk.label(c"")
             Gtk.align(label, 0.0)
             Gtk.ellipsis(label, 3)
-            caption(label, "${target.pos.line + 1}   ${target.name}")
+            caption(label, if c.extra.results { target.name.clone() } else { "${target.pos.line + 1}   ${target.name}" })
             provide { std.mem.Arena } {
                 Gtk.tip(label, std.ffi.CStr.from_str("${target.name}  —  ${target.path}:${target.pos.line + 1}") ?? c"Symbol")
             }
@@ -59,7 +60,10 @@ fn Panel.update(mut panel: Panel, d: Desktop, mut c: Client, e: Editor) needs { 
         if row != 0 {
             let index = Gtk.row_index(row).to_u64()
             Gtk.clear_selection(panel.list)
-            if index < panel.rows.len() { c.destination = .Some(panel.rows[index].clone()) }
+            if index < panel.rows.len() {
+                c.destination = .Some(panel.rows[index].clone())
+                if c.extra.results { c.extra.results = false; c.symbols_changed = true }
+            }
         }
     }
 }
@@ -112,6 +116,14 @@ fn Panel.toggle(mut panel: Panel, d: Desktop, c: Client, mut e: Editor) needs { 
     e.notice = "Folded lines ${range.first + 2}–${range.last + 1}  •  Ctrl+E to expand"
 }
 
+// Inspect the actual press event, not the current keyboard state after release.
+fn control_click(gesture: u64) -> bool needs { Gtk } {
+    let event = Gtk.last_event(gesture, 0)
+    if event == 0 || Gtk.event_type(event) != 4 { return false }
+    let mask = 0u32
+    Gtk.state(event, mut mask) != 0 && (mask & 4) != 0
+}
+
 fn Client.update_tip(mut c: Client, d: Desktop, info: Insight) needs { Gtk } {
     if c.pointer != info.last {
         c.pointer = info.last
@@ -122,7 +134,7 @@ fn Client.update_tip(mut c: Client, d: Desktop, info: Insight) needs { Gtk } {
     if c.tip.is_empty() || c.pointer < 0 { return }
     let it = [0u64; 16]
     Gtk.at_offset(d.page.buf, mut it, c.pointer)
-    if Gtk.tagged(it, d.page.problem) == 0 && Gtk.tagged(it, d.page.tags[1]) == 0 && Gtk.tagged(it, d.page.tags[2]) == 0 {
+    if Gtk.tagged(it, d.page.problem) == 0 && (c.enhanced || (Gtk.tagged(it, d.page.tags[1]) == 0 && Gtk.tagged(it, d.page.tags[2]) == 0)) {
         provide { std.mem.Arena } {
             Gtk.tip(d.page.view, std.ffi.CStr.from_str(c.tip) ?? c"")
         }

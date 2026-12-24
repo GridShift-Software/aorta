@@ -41,20 +41,45 @@ Blood files additionally support live language-server features, formatting, chec
 | Ctrl+Shift+I | Format Blood indentation and trailing whitespace; undoable, never auto-saves |
 | Ctrl+K / Ctrl+L | Run `blood check` / `blood lint` for the saved file |
 | F8 | Cycle diagnostic output, jumping to matching file locations |
-| Ctrl+D | Go to definition, including another project file |
+| Ctrl+D / Ctrl+click | Go to definition, including another project file |
+| Ctrl+Shift+D | Go to type definition (Platelet) |
+| Shift+F12 / Ctrl+F12 | Find references / implementations (Platelet) |
+| Ctrl+Shift+Space | Show signature help (Platelet) |
+| F2 / Ctrl+. | Rename symbol / apply the quick fix at the cursor (Platelet) |
 | Ctrl+E | Fold the innermost enclosing range / expand the current fold |
 | Ctrl+Q | Quit |
 
 ## Blood language server
 
-Put `blood` on PATH and open a **trusted** Blood project. Aorta automatically starts `blood lsp` from the enclosing `workspace.blood` or `package.blood` directory. The status button reads **Blood LSP** when initialized. Click it to restart the server. **Local** means no project was detected; **LSP offline** means the server could not start or disconnected. Editing and local tools remain available.
+Put `blood` on PATH and open a **trusted** project. Aorta uses **Platelet** when installed, otherwise **Blood LSP** (the compiler's `blood lsp`) in a project with `workspace.blood` or `package.blood`. Click the server name to restart. **Local** means no server is configured for the file; **LSP offline** means the server failed. Editing and local tools remain available.
+
+### Optional: Blood Platelet
+
+The external stdio server from Blood Platelet works without VS Code. To install from a trusted Platelet 0.2.0 VSIX with Node.js 22 and unzip:
+
+```sh
+dest="$HOME/.local/share/aorta/blood-tools"
+mkdir -p "$dest"
+unzip -jo blood-platelet-0.2.0.vsix extension/dist/server.js extension/dist/THIRD-PARTY-NOTICES.txt extension/BLOOD-LICENSE.txt extension/LICENSE.txt -d "$dest"
+ln -sfn "$(command -v node)" "$dest/node"
+```
+
+Set `AORTA_BLOOD_TOOLS` to another absolute directory containing `server.js` and `node`, or to an empty string to disable it. Aorta never looks in the opened project for these executables.
+
+- Hover a standard-library method or struct field for documentation and a focused declaration preview. Ctrl+click an export alias to follow its function.
+- Click the counts above functions to follow references or implementations. One result jumps directly; multiple results appear in the lower sidebar. Concrete functions omit implementation counts.
+- Parameter hints appear beside calls. Signature help appears in the status bar after `(` or `,`. Completion and formatting use Platelet when available.
+- Rename opens changed files as unsaved tabs. Review each tab before saving; undo is per tab. Quick fixes cover redundant `mut` and dotted paths. These features use a syntax index, not a full type checker.
+- Only the active document sends unsaved content. Other project files are indexed from disk at startup (up to 1,000 Blood files, 512 directories; skips hidden folders, target and node_modules). Restart after external changes. Standalone files get Platelet analysis without indexing the containing directory or launching the compiler.
+
+### Common features
 
 - **Live diagnostics:** Aorta sends unsaved text after a 160 ms typing pause. Hover over underlines for details. F8 cycles live issues, then uses manual command output when there are no live issues.
 - **Hover and definition:** Hover over a symbol to see its server signature and documentation. Ctrl+D follows definitions across files. Definitions in other files open in their own tabs.
 - **Outline and workspace search:** Open a `.blood` file to initialize the project index. The lower sidebar lists document symbols. Type into **Workspace symbols** to search across the project, click a result to navigate, or clear the query to restore the outline.
 - **Folding:** Ctrl+E hides one server-provided range at a time without deleting text. Editing or navigating expands it.
 
-Blood 0.0.19 does not advertise LSP completion or formatting. Aorta supplies local prefix suggestions, syntax colors, keyword help and a brace-based formatter. Check and Lint are separate, synchronous commands on the saved file, with a 15-second timeout.
+Without Platelet, Blood 0.0.19 does not advertise LSP completion or formatting. Aorta supplies local prefix suggestions, syntax colors, keyword help and a brace-based formatter. Check and Lint are separate, synchronous commands on the saved file, with a 15-second timeout.
 
 ## Build
 
@@ -96,6 +121,7 @@ The integration test starts a real `blood lsp` in a temporary package. The nativ
 - `explorer.blood` handles directory browsing. `insight.blood` indexes current-buffer declarations and resolves hover text. `completion.blood` supplies prefix suggestions.
 - `desktop.blood` handles events, file dialogs, syntax tags and cursor synchronization. GtkSourceView owns interactive editing and undo history.
 - `main.blood` handles startup and atomic saves. `document.blood` converts Unicode and byte positions. `language.blood` implements lexical tools and compiler commands.
+- `blood_tools.blood` handles Platelet requests, `annotations.blood` positions native overlays and `workspace_edits.blood` validates edits.
 - `server.blood` manages the child process. `lsp_wire.blood` handles nonblocking stdio, JSON-RPC framing, file URIs and UTF-16 positions. `lsp.blood` manages requests, versions and notifications. `lsp_ui.blood` connects replies to the editor.
 - Designed for small files: the server uses full-text sync and local highlighting rescans the buffer. Local fallback lookup uses the first declaration, not lexical scope. Review formatter changes before saving.
 

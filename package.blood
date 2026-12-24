@@ -3,7 +3,7 @@ Package {
     version: "0.2.0"
     entry: "aorta.main"
     ffi: .Some { value: Ffi {
-        symbols: ["gtk_*", "g_signal_newv", "g_signal_lookup", "g_type_class_ref", "g_type_class_unref", "gdk_screen_get_default", "g_signal_connect_data", "g_timeout_add", "g_source_remove", "g_object_ref_sink", "g_object_unref", "g_free", "dlsym"]
+        symbols: ["gtk_*", "g_signal_newv", "g_signal_lookup", "g_type_class_ref", "g_type_class_unref", "gdk_screen_get_default", "gdk_event_get_state", "gdk_event_get_event_type", "g_object_set_data_full", "g_signal_connect_data", "g_timeout_add", "g_source_remove", "g_object_ref_sink", "g_object_unref", "g_free", "dlsym"]
         linux: Link { libs: ["gtksourceview-4", "gtk-3", "gdk-3", "gobject-2.0", "glib-2.0", "dl"] }
     } }
 }
