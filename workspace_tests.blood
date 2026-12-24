@@ -55,6 +55,36 @@ test "native tabs preserve dirty state, cursor and undo across file switches" {
     }
 }
 
+test "explorer remembers nested branches and the active file after collapse and refresh" {
+    provide { std.sys.Host, Gtk } {
+        if Gtk.init(0, 0) == 0 { return }
+        let dir = std.r#test.TempDir.with_prefix("aorta-tree-")?
+        defer dir.close()?
+        std.sys.Fs.make_dir_all(dir.join("src/model")?)?
+        std.sys.write_text(dir.join("src/model/app.py")?, "pass")?
+        std.sys.write_text(dir.join("README.md")?, "root")?
+        let d = build_window()
+        defer Gtk.unref(d.changed)
+        defer Gtk.destroy(d.window)
+        let e = sample("pass")
+        e.path = dir.join("src/model/app.py")?
+        let files = Explorer {}
+        files.browse(d, dir.path(), mut e)
+        assert files.rows.len() == 2
+        files.toggle(0, mut e)
+        files.toggle(1, mut e)
+        assert files.rows.len() == 4 && files.rows[2].depth == 2
+        assert files.current == files.rows[2].label
+        files.toggle(0, mut e)
+        assert files.rows.len() == 2 && files.current == 0
+        assert files.rows[1].path.ends_with("README.md")
+        files.toggle(0, mut e)
+        assert files.rows.len() == 4 && files.current == files.rows[2].label
+        files.browse(d, dir.path(), mut e)
+        assert files.rows.len() == 4 && files.current == files.rows[2].label
+    }
+}
+
 test "native language selection resets cleanly to plain text and Blood" {
     provide { Gtk } {
         if Gtk.init(0, 0) == 0 { return }

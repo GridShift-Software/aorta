@@ -4,15 +4,13 @@ struct Desktop {
     window: u64, book: u64, prev: u64, next: u64, active: u64 = 0, tabs: Vec<Tab>, page: Page, changed: u64,
     find_bar: u64, find_changed: u64, find_exit: u64, status: u64, position: u64, tools: Vec<Tool>, mode: u64,
     server: u64, search: u64, results: u64, symbol_pane: u64,
-    folder: u64, up: u64, browser: u64, suggestions: u64, choices: Vec<u64>
+    browser: u64, suggestions: u64, choices: Vec<u64>
 }
 
 fn theme() needs { Gtk } {
     let css = "window#aorta, #tools, #foot { background: #191b24; color: #d9dbe8; }"
     css.push("#sidebar, #files { background: #171a24; color: #c3c9dd; } #sidebar { border-right: 1px solid #343747; }")
     css.push("#explorer { padding: 10px 12px; font-weight: bold; font-size: 11px; letter-spacing: 1px; color: #a4aec5; }")
-    css.push("#folder-row { background: #222533; } #up { background: none; border: none; box-shadow: none; text-shadow: none; color: #d9dbe8; font: bold 18px sans; min-width: 28px; min-height: 24px; padding: 0; margin: 3px 5px; } #up:hover { background: #393e52; color: white; } #up:disabled { color: #62687b; }")
-    css.push("#folder { padding: 9px 12px; color: #f4a0b6; font-weight: bold; background: #222533; }")
     css.push("#sidebar button { padding: 1px 6px; margin: 3px; background: none; border: 0; box-shadow: none; text-shadow: none; color: #bfc6da; }")
     css.push("#files row { padding: 0; } #files label { padding: 6px 12px; font-size: 13px; } #directory { color: #a9ccff; } #current { background: #372736; color: #ffa4bd; }")
     css.push("#sidebar button:hover, #files row:hover { background: #2b3041; } tooltip { font: 13px monospace; }")
@@ -88,19 +86,6 @@ fn build_window() -> Desktop needs { Gtk } {
     Gtk.name(explorer, c"explorer")
     Gtk.align(explorer, 0.0)
     Gtk.pack(head, explorer, 1, 1, 0)
-    let folder = Gtk.label(c"")
-    Gtk.name(folder, c"folder")
-    Gtk.align(folder, 0.0)
-    Gtk.max_chars(folder, 20)
-    Gtk.ellipsis(folder, 2)
-    let folder_row = Gtk.box_new(0, 0)
-    Gtk.name(folder_row, c"folder-row")
-    let up = Gtk.button(c"↑")
-    Gtk.name(up, c"up")
-    Gtk.tip(up, c"Parent directory (Ctrl+Up)")
-    Gtk.pack(folder_row, folder, 1, 1, 0)
-    Gtk.pack(folder_row, up, 0, 0, 0)
-    Gtk.pack(sidebar, folder_row, 0, 1, 0)
     let pane = Gtk.scroll(0, 0)
     Gtk.pack(sidebar, pane, 1, 1, 0)
     let browser = Gtk.box_new(1, 0)
@@ -153,7 +138,7 @@ fn build_window() -> Desktop needs { Gtk } {
     Gtk.name(position, c"position")
     Gtk.pack(foot, position, 0, 0, 0)
     let _ = Gtk.connect(window, c"delete-event", Gtk.symbol(0, c"gtk_widget_hide_on_delete"), 0, 0, 0)
-    Desktop { window, book, prev, next, find_bar, find_changed, find_exit, page, tabs, changed, position, status, tools, folder, up, browser, suggestions, choices, server, search, results, symbol_pane, mode }
+    Desktop { window, book, prev, next, find_bar, find_changed, find_exit, page, tabs, changed, position, status, tools, browser, suggestions, choices, server, search, results, symbol_pane, mode }
 }
 
 fn caption(label: u64, text: str) needs { Gtk } {

@@ -152,7 +152,7 @@ fn Desktop.dispatch(mut d: Desktop, mut e: Editor, mut files: Explorer, mut c: C
         .Open | .Folder => {
             let .Some(path) = d.choose(action) else { return true }
             if action == .Folder { files.browse(d, path, mut e) }
-            else if d.open_file(mut e, path) { files.browse(d, std.path.parent(path) ?? ".", mut e) }
+            else { let _ = d.open_file(mut e, path) }
         },
         .Up | .Refresh => {
             let path = if action == .Up { std.path.parent(files.folder) ?? "/" } else { files.folder.clone() }
@@ -162,7 +162,7 @@ fn Desktop.dispatch(mut d: Desktop, mut e: Editor, mut files: Explorer, mut c: C
             let new_file = !e.exists
             d.save(mut e)
             if e.notice.starts_with("Saved ") { c.save_pending = true }
-            if new_file && e.exists { files.browse(d, std.path.parent(e.path) ?? ".", mut e) }
+            if new_file && e.exists { files.browse(d, files.folder.clone(), mut e) }
         },
         .Format => {
             let .Some(next) = formatted(e.doc) else { e.notice = "Skipped: ambiguous string or nesting"; return true }
@@ -294,7 +294,6 @@ fn desktop(mut e: Editor, folder: str, move extra: Vec<Editor>) -> u8 needs { Gt
             d.refresh(e)
         }
         let action: Option<Action> = .None
-        if pressed(d.up) { action = .Some(.Up) }
         if Gtk.visible(d.window) == 0 { Gtk.show(d.window); action = .Some(.Quit) }
         for t in d.tools {
             if Gtk.active(t.button) != 0 { Gtk.reset(t.button, 0); action = .Some(t.action) }

@@ -68,6 +68,9 @@ extern service Gtk {
     fn scroll(x: u64, y: u64) -> u64 = "gtk_scrolled_window_new";
     fn request(w: u64, width: i32, height: i32) = "gtk_widget_set_size_request";
     fn list() -> u64 = "gtk_list_box_new";
+    fn list_insert(list: u64, child: u64, index: i32) = "gtk_list_box_insert";
+    fn parent(widget: u64) -> u64 = "gtk_widget_get_parent";
+    fn inset(widget: u64, pixels: i32) = "gtk_widget_set_margin_start";
     fn selected(list: u64) -> u64 = "gtk_list_box_get_selected_row";
     fn row_index(row: u64) -> i32 = "gtk_list_box_row_get_index";
     fn clear_selection(list: u64) = "gtk_list_box_unselect_all";

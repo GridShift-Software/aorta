@@ -69,7 +69,7 @@ fn Desktop.navigate(mut d: Desktop, mut e: Editor, mut files: Explorer, target: 
     if target.path != e.path {
         if !(std.sys.Fs.exists(target.path) ?? false) { e.notice = "Definition source unavailable"; return }
         if !d.open_file(mut e, target.path) { return }
-        files.browse(d, std.path.parent(e.path) ?? ".", mut e)
+        files.mark(e.path)
     }
     e.doc.at = target.pos.byte(e.doc.text)
     e.notice = "${std.path.file_name(e.path) ?? e.path.clone()}:${target.pos.line + 1}"
