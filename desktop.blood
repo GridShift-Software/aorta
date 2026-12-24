@@ -294,6 +294,7 @@ fn desktop(mut e: Editor, folder: str, move extra: Vec<Editor>) -> u8 needs { Gt
             d.refresh(e)
         }
         let action: Option<Action> = .None
+        if pressed(d.up) { action = .Some(.Up) }
         if Gtk.visible(d.window) == 0 { Gtk.show(d.window); action = .Some(.Quit) }
         for t in d.tools {
             if Gtk.active(t.button) != 0 { Gtk.reset(t.button, 0); action = .Some(t.action) }

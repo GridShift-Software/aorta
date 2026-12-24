@@ -29,6 +29,7 @@ fn Explorer.browse(mut files: Explorer, d: Desktop, path: str, mut e: Editor) ne
     Gtk.pack(d.browser, files.list, 1, 1, 0)
     let name = std.path.file_name(files.folder) ?? "/"
     caption(d.folder, name)
+    Gtk.sensitive(d.up, if files.folder == "/" { 0 } else { 1 })
     provide { std.mem.Arena } {
         Gtk.tip(d.folder, std.ffi.CStr.from_str(files.folder) ?? c"Folder")
     }
