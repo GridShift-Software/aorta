@@ -24,9 +24,9 @@ fn project(directory: str) -> str needs { std.sys.Fs } {
     let dir = directory.clone()
     let package = ""
     while !dir.is_empty() {
-        if std.sys.Fs.exists(std.path.join(dir, "workspace.blood")) ?? false { return dir }
-        if package.is_empty() && (std.sys.Fs.exists(std.path.join(dir, "package.blood")) ?? false) { package = dir.clone() }
-        let parent = std.path.parent(dir) ?? { break }
+        if std.sys.Fs.exists(path_join(dir, "workspace.blood")) ?? false { return dir }
+        if package.is_empty() && (std.sys.Fs.exists(path_join(dir, "package.blood")) ?? false) { package = dir.clone() }
+        let parent = path_parent(dir) ?? { break }
         if parent == dir { break }
         dir = parent
     }
@@ -108,10 +108,10 @@ fn Client.search(mut c: Client, query: str) {
     }
 }
 
-fn read_location(item: std.json.Cursor) -> Location fails { std.json.Bad } {
+fn read_location(item: std.json.Cursor, source: str) -> Location fails { std.json.Bad } {
     let uri = item.field("uri")?.as_str()?
     let pos = read_position(item.field("range")?.field("start")?)?
-    Location { path: local_path(uri) ?? "", pos }
+    Location { path: local_path(uri, source) ?? "", pos }
 }
 
 fn read_symbols(items: std.json.Cursor, path: str, mut out: Vec<Location>, depth: u64) fails { std.json.Bad } {
@@ -121,7 +121,7 @@ fn read_symbols(items: std.json.Cursor, path: str, mut out: Vec<Location>, depth
         let .Some(item) = list.next_elem()? else { break }
         let name = item.field("name")?.as_str()?
         if item.opt_field("location")? is .Some(loc) {
-            let target = read_location(loc)?
+            let target = read_location(loc, path)?
             target.name = name
             out.push(target)
         } else {
@@ -134,7 +134,9 @@ fn read_symbols(items: std.json.Cursor, path: str, mut out: Vec<Location>, depth
 }
 
 fn Client.publish(mut c: Client, mut e: Editor, params: std.json.Cursor) fails { std.json.Bad } {
-    if !c.opened || c.due != 0 || params.field("uri")?.as_str()? != file_uri(c.path) { return }
+    if !c.opened || c.due != 0 { return }
+    let .Some(path) = local_path(params.field("uri")?.as_str()?, c.path) else { return }
+    if !same_path(path, c.path) { return }
     if params.opt_u64("version")? is .Some(version) { if version != c.version { return } }
     let items = params.field("diagnostics")?
     c.extra.fixes.clear()
@@ -197,7 +199,7 @@ fn Client.receive(mut c: Client, mut e: Editor, body: str) fails { std.json.Bad 
         c.definition_id = 0
         if msg.opt_field("result")? is .Some(result) {
             let location = result.index(0) ?? result
-            let target = read_location(location) ?? { e.notice = "No definition found"; c.diagnostics_changed = true; return }
+            let target = read_location(location, c.path) ?? { e.notice = "No definition found"; c.diagnostics_changed = true; return }
             if !target.path.is_empty() { c.destination = .Some(target); return }
         }
         if definition(e.doc.text, c.definition_at) is .Some(at) {

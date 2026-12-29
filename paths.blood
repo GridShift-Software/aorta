@@ -1,0 +1,25 @@
+namespace aorta
+
+// The unqualified std.path helpers use POSIX rules on every host.
+fn path_join(base: str, child: str) -> str {
+    std.path.join_in(std.path.host_flavor(), base, child)
+}
+
+fn path_parent(path: str) -> str fails { std.NotFound } {
+    std.path.parent_in(std.path.host_flavor(), path)?
+}
+
+fn path_name(path: str) -> str fails { std.NotFound } {
+    std.path.file_name_in(std.path.host_flavor(), path)?
+}
+
+// Keep the original spelling for display and disk I/O. GTK, the shell and
+// language servers can return the same Windows path with different separators.
+fn path_key(path: str) -> str {
+    if std.os.target() is .Windows { std.text.ascii_lower_str(path.replace("\\", "/")) }
+    else { path.clone() }
+}
+
+fn same_path(a: str, b: str) -> bool {
+    a == b || (std.os.target() is .Windows && a.len() == b.len() && path_key(a) == path_key(b))
+}

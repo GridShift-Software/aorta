@@ -109,6 +109,8 @@ menuitem:hover, menubar > menuitem:hover, #files row:hover, #symbols row:hover {
 #aorta scrollbar slider:hover { background: @signal; }
 tooltip { font: 13px monospace; }
 "#)
+    // Pango's default Windows monospace maps to the bitmap Courier face.
+    if std.os.windows() { css = css.replace("monospace", "Consolas, monospace") }
     provide { std.mem.Arena } {
         let data = std.ffi.CStr.from_str(css) ?? { return false }
         return Gtk.style(provider, data, -1, 0) != 0

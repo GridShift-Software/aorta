@@ -1,0 +1,31 @@
+Aorta for Windows
+Third-party desktop runtime
+
+MSYS2 packages the following libraries and data for 64-bit Windows.
+Their original license and copyright notices are in the subfolders here.
+
+Desktop and accessibility
+GTK 3, GtkSourceView 4, ATK (at-spi2-core), GLib, GSettings desktop
+schemas, Hicolor icon theme, GNU gettext (libintl), libiconv, libffi,
+libxml2 and PCRE2.
+
+Fonts, text and drawing
+Cairo, Fontconfig, FreeType, FriBidi, Graphite2, HarfBuzz, libdatrie,
+libepoxy, libthai, Pango and Pixman.
+
+Images, compression and data
+Brotli, bzip2, Expat, GdkPixbuf, JBIG-KIT, Lerc, libdeflate,
+libjpeg-turbo, libpng, LibTIFF, WebP, XZ Utils, zlib and Zstandard.
+
+Compiler runtime
+GCC (libgcc and libstdc++) and MinGW-w64 (libwinpthread).
+
+This software is based in part on the work of the Independent JPEG Group.
+This software is based in part on the work of the FreeType Team.
+Portions of this software are copyright © 1996–2026 The FreeType Project
+(https://freetype.org). All rights reserved.
+
+The runtime.lock file lists each binary package and its source archive,
+with a SHA-256 digest before each filename. The matching MSYS2 source
+archives include the package recipes and patches. They are available at
+https://repo.msys2.org/mingw/sources/ under the filenames in runtime.lock.

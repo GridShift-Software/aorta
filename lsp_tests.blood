@@ -19,8 +19,8 @@ test "UTF-16 positions and local file URIs round trip" {
     let p = position(s, 9)
     assert p.line == 1 && p.character == 3 && p.byte(s) == 9
     let path = "/tmp/space # λ%.blood"
-    assert local_path(file_uri(path)) == .Some(path)
-    assert local_path("file://remote/path").is_none()
+    assert local_path("file://remote/path", path).is_none()
+    assert local_path(file_uri(path), path) == .Some(path)
 }
 
 test "only current document versions and outstanding request IDs affect the UI" {
@@ -66,7 +66,7 @@ test "wire sends full document edits before save and balances open and close" {
 
 test "live Blood server initializes and resolves editor requests" {
     provide { std.sys.Host } {
-        let dir = std.r#test.TempDir.with_prefix("aorta-server-")?
+        let dir = std.r#test.TempDir.with_prefix("aorta server #λ% ")?
         defer dir.close()?
         std.sys.write_text(dir.join("package.blood")?, "Package { name: \"demo\" }")?
         let e = sample("namespace demo\n/// Adds one.\npub fn add(a: u64) -> u64 { a + 1 }\nfn main() {\n    let b = add(1)\n}\n")
@@ -89,6 +89,7 @@ test "live Blood server initializes and resolves editor requests" {
             }
             if phase == 1 && c.destination.is_some() && !c.matches.is_empty() && !c.tip.is_empty() && !c.folds.is_empty() && !c.outline.is_empty() {
                 assert c.tip.contains("Adds one")
+                assert same_path(c.matches[0].path, e.path)
                 e.doc.text = "namespace demo\nfn main() { let a: u64 = true }\n"
                 c.changed(mut e)
                 phase = 2

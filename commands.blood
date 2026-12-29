@@ -25,7 +25,7 @@ fn command(mut tools: Vec<Tool>, bar: u64, menu: u64, group: u64, action: Action
     let button = Gtk.button(c"")
     Gtk.no_show(button, 1)
     Gtk.pack(bar, button, 0, 0, 0)
-    let _ = Gtk.connect(item, c"activate", Gtk.symbol(0, c"gtk_button_clicked"), button, 0, 2)
+    let _ = Gtk.connect(item, c"activate", Gtk.clicked().raw(), button, 0, 2)
     tools.push(Tool { item, button, action, name: title.to_str() ?? "", keys: keys.clone() })
 }
 
@@ -132,9 +132,9 @@ fn Desktop.palette(d: Desktop, blood: bool) -> Option<Action> needs { Gtk } {
     for b in [up, down, run, cancel] { Gtk.pack(footer, b, 0, 0, 0) }
     key_navigation(input, up, down, true)
     Gtk.shortcut(cancel, c"clicked", group, 65307, 0, 0)
-    let _ = Gtk.connect(input, c"activate", Gtk.symbol(0, c"gtk_button_clicked"), run, 0, 2)
-    let _ = Gtk.connect(input, c"stop-search", Gtk.symbol(0, c"gtk_widget_hide"), popup, 0, 2)
-    let _ = Gtk.connect(popup, c"delete-event", Gtk.symbol(0, c"gtk_widget_hide_on_delete"), 0, 0, 0)
+    let _ = Gtk.connect(input, c"activate", Gtk.clicked().raw(), run, 0, 2)
+    let _ = Gtk.connect(input, c"stop-search", Gtk.hide_callback().raw(), popup, 0, 2)
+    let _ = Gtk.connect(popup, c"delete-event", Gtk.close_callback().raw(), 0, 0, 0)
     Gtk.show(popup)
     Gtk.focus(input)
     let matches: Vec<u64> = []

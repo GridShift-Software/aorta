@@ -1,12 +1,21 @@
 namespace aorta
 
 // Blood Language Tools is an optional external stdio server, not a VS Code host.
+fn node_program() -> str { if std.os.target() is .Windows { "node.exe" } else { "node" } }
+
 fn tools_directory() -> str needs { std.sys.Env, std.sys.Fs } {
-    let home = std.os.env("HOME") ?? ""
-    let dir = std.os.env("AORTA_BLOOD_TOOLS") ?? std.path.join(home, ".local/share/aorta/blood-tools")
-    if !dir.starts_with("/") { return "" }
-    for name in ["node", "server.js"] {
-        if !(std.sys.Fs.exists(std.path.join(dir, name)) ?? false) { return "" }
+    let dir = std.os.env("AORTA_BLOOD_TOOLS") ?? {
+        if std.os.target() is .Windows {
+            path_join(path_join(std.os.env("LOCALAPPDATA") ?? "", "Aorta"), "blood-tools")
+        } else {
+            path_join(std.os.env("HOME") ?? "", ".local/share/aorta/blood-tools")
+        }
+    }
+    if std.os.target() is .Windows {
+        if !std.path.is_fully_qualified_win(dir) { return "" }
+    } else if !dir.starts_with("/") { return "" }
+    for name in [node_program(), "server.js"] {
+        if !(std.sys.Fs.exists(path_join(dir, name)) ?? false) { return "" }
     }
     dir
 }
@@ -21,9 +30,9 @@ fn workspace_index(root: str) -> str needs { std.sys.Fs } {
         let entries = std.sys.Fs.list(dir) ?? { continue }
         for entry in entries {
             if entry.name.starts_with(".") || entry.name == "target" || entry.name == "node_modules" { continue }
-            if entry.kind == .Dir && pending.len() < 512 { pending.push(std.path.join(dir, entry.name)) }
+            if entry.kind == .Dir && pending.len() < 512 { pending.push(path_join(dir, entry.name)) }
             if entry.kind == .File && is_blood(entry.name) {
-                paths.push(file_uri(std.path.join(dir, entry.name)))
+                paths.push(file_uri(path_join(dir, entry.name)))
                 if paths.len() == 1000 { break }
             }
         }
@@ -154,10 +163,10 @@ fn Client.handle_extra(mut c: Client, id: u64, msg: std.json.Cursor, mut e: Edit
             return true
         }
         let list = result
-        if action == .TypeDefinition { c.destination = .Some(read_location(result)?); return true }
+        if action == .TypeDefinition { c.destination = .Some(read_location(result, c.path)?); return true }
         while list.next_elem()? is .Some(item) {
-            let hit = read_location(item)?
-            hit.name = "${std.path.file_name(hit.path) ?? hit.path.clone()}:${hit.pos.line + 1}:${hit.pos.character + 1}"
+            let hit = read_location(item, c.path)?
+            hit.name = "${path_name(hit.path) ?? hit.path.clone()}:${hit.pos.line + 1}:${hit.pos.character + 1}"
             c.extra.hits.push(hit)
         }
         let n = c.extra.hits.len()

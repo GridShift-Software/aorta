@@ -35,13 +35,13 @@ fn build_window() -> Desktop needs { Gtk } {
         Gtk.no_show(flag, 1)
         Gtk.pack(bar, flag, 0, 0, 0)
     }
-    let _ = Gtk.connect(find_bar, c"changed", Gtk.symbol(0, c"gtk_widget_show"), find_changed, 0, 2)
-    let _ = Gtk.connect(find_bar, c"stop-search", Gtk.symbol(0, c"gtk_button_clicked"), find_exit, 0, 2)
+    let _ = Gtk.connect(find_bar, c"changed", Gtk.show_callback().raw(), find_changed, 0, 2)
+    let _ = Gtk.connect(find_bar, c"stop-search", Gtk.clicked().raw(), find_exit, 0, 2)
     let prev = 0u64
     let next = 0u64
     for tool in tools {
         if tool.action == .FindNext {
-            let _ = Gtk.connect(find_bar, c"activate", Gtk.symbol(0, c"gtk_button_clicked"), tool.button, 0, 2)
+            let _ = Gtk.connect(find_bar, c"activate", Gtk.clicked().raw(), tool.button, 0, 2)
         }
         if tool.action == .PrevTab { prev = tool.button }
         if tool.action == .NextTab { next = tool.button }
@@ -119,7 +119,7 @@ fn build_window() -> Desktop needs { Gtk } {
     let position = Gtk.label(c"")
     Gtk.name(position, c"position")
     Gtk.pack(foot, position, 0, 0, 0)
-    let _ = Gtk.connect(window, c"delete-event", Gtk.symbol(0, c"gtk_widget_hide_on_delete"), 0, 0, 0)
+    let _ = Gtk.connect(window, c"delete-event", Gtk.close_callback().raw(), 0, 0, 0)
     Desktop { ui, root_name, window, book, prev, next, find_bar, find_changed, find_exit, page, tabs, changed, position, status, tools, browser, suggestions, choices, server, search, results, symbol_pane, mode }
 }
 

@@ -1,6 +1,6 @@
 namespace aorta
 
-// GTK 3 / GtkSourceView 4, Linux 64-bit. Widget handles are borrowed from
+// GTK 3 / GtkSourceView 4, Linux and Windows x64. Widget handles are borrowed from
 // their parent container. GtkTextIter is opaque; reserve aligned scratch space.
 extern service Gtk {
     fn init(argc: u64, argv: u64) -> i32 = "gtk_init_check";
@@ -49,11 +49,11 @@ extern service Gtk {
     fn last_event(gesture: u64, sequence: u64) -> u64 = "gtk_gesture_get_last_event";
     fn state(event: u64, mut mask: u32) -> i32 = "gdk_event_get_state";
     @c_symbol("aorta_before_insert")
-    fn insert_callback() -> std.ffi.CFn<(u64, u64, u64, i32, u64) -> ()>;
+    fn insert_callback() -> std.ffi.CFn<fn(u64, u64, u64, i32, u64) -> ()>;
     @c_symbol("aorta_before_delete")
-    fn delete_callback() -> std.ffi.CFn<(u64, u64, u64, u64) -> ()>;
-    fn on_insert(buf: u64, signal: std.ffi.CStr, callback: std.ffi.CFn<(u64, u64, u64, i32, u64) -> ()>, data: u64, destroy: u64, flags: i32) -> u64 = "g_signal_connect_data";
-    fn on_delete(buf: u64, signal: std.ffi.CStr, callback: std.ffi.CFn<(u64, u64, u64, u64) -> ()>, data: u64, destroy: u64, flags: i32) -> u64 = "g_signal_connect_data";
+    fn delete_callback() -> std.ffi.CFn<fn(u64, u64, u64, u64) -> ()>;
+    fn on_insert(buf: u64, signal: std.ffi.CStr, callback: std.ffi.CFn<fn(u64, u64, u64, i32, u64) -> ()>, data: u64, destroy: u64, flags: i32) -> u64 = "g_signal_connect_data";
+    fn on_delete(buf: u64, signal: std.ffi.CStr, callback: std.ffi.CFn<fn(u64, u64, u64, u64) -> ()>, data: u64, destroy: u64, flags: i32) -> u64 = "g_signal_connect_data";
     fn data(object: u64, key: std.ffi.CStr) -> u64 = "g_object_get_data";
     fn set_data(object: u64, key: std.ffi.CStr, value: u64) = "g_object_set_data";
     fn lookup_mark(buf: u64, name: std.ffi.CStr) -> u64 = "gtk_text_buffer_get_mark";
@@ -72,7 +72,20 @@ extern service Gtk {
     fn placeholder(entry: u64, text: std.ffi.CStr) = "gtk_entry_set_placeholder_text";
     fn query(entry: u64) -> std.ffi.CStr = "gtk_entry_get_text";
     fn step(block: i32) -> i32 = "gtk_main_iteration_do";
-    fn symbol(lib: u64, s: std.ffi.CStr) -> u64 = "dlsym";
+    @c_symbol("gtk_button_clicked")
+    fn clicked() -> std.ffi.CFn<fn(u64)>;
+    @c_symbol("gtk_widget_show")
+    fn show_callback() -> std.ffi.CFn<fn(u64)>;
+    @c_symbol("gtk_widget_hide")
+    fn hide_callback() -> std.ffi.CFn<fn(u64)>;
+    @c_symbol("gtk_widget_hide_on_delete")
+    fn close_callback() -> std.ffi.CFn<fn(u64) -> i32>;
+    @c_symbol("g_object_unref")
+    fn unref_callback() -> std.ffi.CFn<fn(u64)>;
+    @c_symbol("cairo_surface_destroy")
+    fn destroy_callback() -> std.ffi.CFn<fn(u64)>;
+    @c_symbol("gtk_true")
+    fn repeat_callback() -> std.ffi.CFn<fn() -> i32>;
     fn connect(w: u64, signal: std.ffi.CStr, callback: u64, data: u64, destroy: u64, flags: i32) -> u64 = "g_signal_connect_data";
     fn box_new(vertical: i32, gap: i32) -> u64 = "gtk_box_new";
     fn pack(box: u64, child: u64, expand: i32, fill: i32, pad: u32) = "gtk_box_pack_start";
@@ -134,8 +147,8 @@ extern service Gtk {
     fn scheme_dir(manager: u64, dir: std.ffi.CStr) = "gtk_source_style_scheme_manager_prepend_search_path";
     fn canvas() -> u64 = "gtk_drawing_area_new";
     @c_symbol("aorta_draw")
-    fn draw_callback() -> std.ffi.CFn<(u64, u64, u64) -> i32>;
-    fn on_draw(w: u64, signal: std.ffi.CStr, callback: std.ffi.CFn<(u64, u64, u64) -> i32>, data: u64, destroy: u64, flags: i32) -> u64 = "g_signal_connect_data";
+    fn draw_callback() -> std.ffi.CFn<fn(u64, u64, u64) -> i32>;
+    fn on_draw(w: u64, signal: std.ffi.CStr, callback: std.ffi.CFn<fn(u64, u64, u64) -> i32>, data: u64, destroy: u64, flags: i32) -> u64 = "g_signal_connect_data";
     fn png(path: std.ffi.CStr) -> u64 = "cairo_image_surface_create_from_png";
     fn bitmap(format: i32, width: i32, height: i32) -> u64 = "cairo_image_surface_create";
     fn context(surface: u64) -> u64 = "cairo_create";
