@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<style-scheme id="aorta-vein" name="Aorta Vein" version="1.0">
+  <style name="text" foreground="#ffe8dd" background="#1a050d"/>
+  <style name="selection" background="#861c44" foreground="#ffe8dd"/>
+  <style name="cursor" foreground="#ff5e77"/>
+  <style name="line-numbers" foreground="#c896a0" background="#1a050d"/>
+  <style name="current-line" background="#360c19"/>
+  <style name="current-line-number" foreground="#ff5e77" background="#360c19" bold="true"/>
+  <style name="bracket-match" foreground="#ffe8dd" background="#861c44"/>
+  <style name="bracket-mismatch" foreground="#ffffff" background="#b70e2b"/>
+  <style name="def:statement" foreground="#ff5672" bold="true"/>
+  <style name="def:string" foreground="#ffd997"/>
+  <style name="def:comment" foreground="#cf939d" italic="true"/>
+  <style name="def:type" foreground="#ff9896"/>
+  <style name="def:constant" foreground="#ffa170"/>
+  <style name="def:function" foreground="#fff6d7" bold="true"/>
+  <style name="def:preprocessor" foreground="#ffa3c5"/>
+  <style name="def:identifier" foreground="#fff6d7"/>
+  <style name="def:heading" use-style="def:statement"/>
+  <style name="def:link-text" use-style="def:type"/>
+  <style name="def:inline-code" use-style="def:string"/>
+  <style name="def:strong-emphasis" bold="true"/>
+  <style name="def:emphasis" italic="true"/>
+  <style name="def:error" underline="error" underline-color="#ff5e77"/>
+</style-scheme>

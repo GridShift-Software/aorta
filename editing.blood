@@ -1,0 +1,100 @@
+namespace aorta
+
+fn Desktop.focus_search(d: Desktop) needs { Gtk } {
+    Gtk.focus(d.find_bar)
+    Gtk.select_text(d.find_bar, 0, -1)
+}
+
+fn Desktop.find(d: Desktop, mut e: Editor, incremental: bool) needs { Gtk } {
+    let text = Gtk.query(d.find_bar).to_str() ?? ""
+    if text.is_empty() {
+        if !incremental { d.focus_search() }
+        e.notice = ""
+        return
+    }
+    let buf = d.page.buf
+    let it = [0u64; 16]
+    let a = [0u64; 16]
+    let b = [0u64; 16]
+    // Refine the current match while typing; advance past it on Enter or F3.
+    if !incremental || Gtk.selection(buf, mut it, mut b) == 0 {
+        Gtk.at_mark(buf, mut it, Gtk.caret(buf))
+    }
+    provide { std.mem.Arena } {
+        let query = std.ffi.CStr.from_str(text) ?? { return }
+        // GTK_TEXT_SEARCH_CASE_INSENSITIVE; wrap once from the document start.
+        if Gtk.find(it, query, 4, mut a, mut b, 0) == 0 {
+            Gtk.at_offset(buf, mut it, 0)
+            if Gtk.find(it, query, 4, mut a, mut b, 0) == 0 { e.notice = "No matches"; return }
+        }
+    }
+    Gtk.select_range(buf, b, a)
+    Gtk.reveal(d.page.view, Gtk.caret(buf))
+    e.notice = "Find: ${text}    /    Enter or F3 for next"
+}
+
+fn comment_prefix(buf: u64, path: str) -> str needs { Gtk } {
+    if is_blood(path) { return "//" }
+    let lang = Gtk.language(buf)
+    if lang == 0 { return "" }
+    let .Some(value) = Gtk.metadata(lang, c"line-comment-start") else { return "" }
+    value.to_str() ?? ""
+}
+
+fn indent_end(s: str) -> u64 {
+    let i = 0u64
+    while i < s.len() && (s.byte(i) == 32 || s.byte(i) == 9) { i += 1 }
+    i
+}
+
+fn comment_lines(s: str, prefix: str) -> str {
+    let lines = s.split("\n")
+    let remove = for line in lines {
+        if !line.trim().is_empty() && !line[indent_end(line)..line.len()].starts_with(prefix) { break false }
+    } else { true }
+    let out = ""
+    for i in 0u64..lines.len() {
+        if i > 0 { out.push("\n") }
+        let line = lines[i]
+        if line.trim().is_empty() && lines.len() > 1 { out.push(line); continue }
+        let at = indent_end(line)
+        out.push(line[0..at])
+        if remove && line[at..line.len()].starts_with(prefix) {
+            let after = at + prefix.len()
+            if after < line.len() && line.byte(after) == 32 { after += 1 }
+            out.push(line[after..line.len()])
+        } else {
+            out.push(prefix)
+            out.push(" ")
+            out.push(line[at..line.len()])
+        }
+    }
+    out
+}
+
+fn Desktop.toggle_comment(d: Desktop, mut e: Editor) needs { Gtk } {
+    let buf = d.page.buf
+    let prefix = comment_prefix(buf, e.path)
+    if prefix.is_empty() { e.notice = "No line comment syntax for this file"; return }
+    let a = [0u64; 16]
+    let b = [0u64; 16]
+    let selected = Gtk.selection(buf, mut a, mut b) != 0
+    let start = if selected { byte_offset(e.doc.text, Gtk.offset(a)) } else { e.doc.at }
+    let end = if selected { byte_offset(e.doc.text, Gtk.offset(b)) } else { e.doc.at }
+    if end > start && e.doc.text.byte(end - 1) == 10 { end -= 1 }
+    while start > 0 && e.doc.text.byte(start - 1) != 10 { start -= 1 }
+    end = line_end(e.doc.text, end)
+    let replacement = comment_lines(e.doc.text[start..end], prefix)
+    let index = scalars(e.doc.text[0..start])
+    Gtk.at_offset(buf, mut a, index)
+    Gtk.at_offset(buf, mut b, scalars(e.doc.text[0..end]))
+    provide { std.mem.Arena } {
+        let value = std.ffi.CStr.from_str(replacement) ?? { return }
+        Gtk.begin_edit(buf)
+        Gtk.delete(buf, mut a, mut b)
+        Gtk.insert(buf, mut a, value, -1)
+        Gtk.at_offset(buf, mut b, index)
+        if selected { Gtk.select_range(buf, a, b) } else { Gtk.place(buf, a) }
+        Gtk.end_edit(buf)
+    }
+}

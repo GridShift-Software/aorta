@@ -2,17 +2,18 @@ namespace aorta
 
 struct Suggestions { prefix: str = "", matches: Vec<str> = [] }
 
-fn complete(text: str, at: u64, symbols: Map<str, Symbol>) -> Suggestions {
+fn complete(text: str, at: u64, symbols: Map<str, Symbol>, blood: bool) -> Suggestions {
     let items = Suggestions {}
     if at == 0 || (at < text.len() && word(text.byte(at))) { return items }
     let name = identifier(text, at)
-    if name.len() < 2 || keyword(name) { return items }
+    if name.len() < 2 || (blood && keyword(name)) { return items }
     let keywords = "namespace fn pub priv struct enum impl trait let move mut match return while loop break continue provide needs fails try catch defer service const type assert requires ensures bool str u32 u64 i32 i64 Option Result Vec Map std"
     items.prefix = name.clone()
     for candidate in symbols.keys_view() {
         if candidate != name && candidate.starts_with(name) { items.matches.push(candidate.clone()) }
         if items.matches.len() == 4 { return items }
     }
+    if !blood { return items }
     for candidate in keywords.split(" ") {
         if candidate != name && candidate.starts_with(name) && !symbols.contains(candidate) { items.matches.push(candidate.clone()) }
         if items.matches.len() == 4 { break }
@@ -35,15 +36,15 @@ fn Suggestions.accept(items: Suggestions, d: Desktop) -> bool needs { Gtk } {
     for i in 0u64..items.matches.len() {
         if Gtk.active(d.choices[i]) == 0 { continue }
         Gtk.reset(d.choices[i], 0)
-        if Gtk.has_selection(d.buf) != 0 { return false }
+        if Gtk.has_selection(d.page.buf) != 0 { return false }
         let candidate = items.matches[i]
         provide { std.mem.Arena } {
             let suffix = std.ffi.CStr.from_str(candidate[items.prefix.len()..candidate.len()]) ?? { return false }
-            Gtk.begin_edit(d.buf)
-            Gtk.insert_cursor(d.buf, suffix, -1)
-            Gtk.end_edit(d.buf)
+            Gtk.begin_edit(d.page.buf)
+            Gtk.insert_cursor(d.page.buf, suffix, -1)
+            Gtk.end_edit(d.page.buf)
         }
-        Gtk.focus(d.view)
+        Gtk.focus(d.page.view)
         return true
     }
     false

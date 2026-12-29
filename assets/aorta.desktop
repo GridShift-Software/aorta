@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Aorta
+GenericName=Code Editor
+Comment=Edit source code and text files in tabs
+Exec=aorta %F
+Icon=aorta
+Terminal=false
+Categories=Development;IDE;
+StartupWMClass=Aorta

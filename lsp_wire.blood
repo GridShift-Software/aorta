@@ -63,9 +63,9 @@ fn Wire.pump(mut w: Wire, mut child: std.sys.IoChild) {
     }
 }
 
-fn launch(root: str) -> Option<std.sys.IoChild> needs { std.sys.Process } {
-    let cmd = std.sys.command("blood")
-    cmd.args = ["lsp"]
+fn launch(root: str, tools: str) -> Option<std.sys.IoChild> needs { std.sys.Process } {
+    let cmd = std.sys.command(if tools.is_empty() { "blood" } else { path_join(tools, node_program()) })
+    cmd.args = if tools.is_empty() { ["lsp"] } else { [path_join(tools, "server.js"), "--stdio"] }
     cmd.cwd = root.clone()
     let opts = std.sys.SpawnOptions { stdin: .Pipe, stdout: .Capture, stderr: .Null, own_group: true, reset_sigpipe: true }
     try { .Some(std.sys.spawn_io(cmd, opts)?) } catch { std.sys.IoError { .. } => .None }
@@ -98,15 +98,40 @@ fn shutdown(move process: Option<std.sys.IoChild>, mut wire: Wire) needs { std.s
 
 fn file_uri(path: str) -> str {
     let uri = "file://"
+    if std.os.target() is .Windows {
+        let prefix = std.path.parse_win_prefix(path)
+        let slash = path.replace("\\", "/")
+        if prefix.kind == .DriveAbs { uri.push("/") }
+        if prefix.kind == .Unc { uri = "file:" }
+        std.enc.push_percent_bytes(mut uri, slash, .Path)
+        return uri
+    }
     std.enc.push_percent_bytes(mut uri, path, .Path)
     uri
 }
 
-fn local_path(uri: str) -> Option<str> {
-    if !uri.starts_with("file:///") { return .None }
+fn local_path(uri: str, source: str) -> Option<str> {
+    if !uri.starts_with("file://") { return .None }
     let path = ""
     std.enc.push_percent_decode(mut path, uri[7..uri.len()]) ?? { return .None }
     if path.contains("\x00") { return .None }
+    if std.os.target() is .Windows {
+        if path.starts_with("/") {
+            let drive = path[1..path.len()].clone()
+            if std.path.parse_win_prefix(drive).kind == .DriveAbs { return .Some(drive.replace("/", "\\")) }
+            // A rooted path without a drive cannot introduce a UNC/device prefix.
+            if std.path.parse_win_prefix(path).kind != .Rooted { return .None }
+        } else {
+            // A server reply may navigate within an already open share, but
+            // must never initiate a connection to a different machine.
+            let share = std.path.parse_win_prefix(source)
+            if share.kind != .Unc { return .None }
+            let target = "\\\\$path".replace("/", "\\")
+            if !std.path.is_under_in(.Windows, target, source[0..share.prefix_end]) { return .None }
+            return .Some(target)
+        }
+    }
+    if !uri.starts_with("file:///") { return .None }
     .Some(path)
 }
 

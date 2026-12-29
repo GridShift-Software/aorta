@@ -1,0 +1,53 @@
+namespace aorta
+
+// Coalesce a bounded run of queued key events, never waiting for another key.
+// A shortcut is a barrier: process it with the preceding edits, not the next ones.
+fn Desktop.drain_typing(d: Desktop) needs { Gtk } {
+    for _ in 0..64 {
+        if Gtk.current_page(d.book) != d.active.to_i32() { return }
+        for tool in d.tools { if Gtk.active(tool.button) != 0 { return } }
+        if Gtk.pending() == 0 { return }
+        let _ = Gtk.step(0)
+    }
+}
+
+// Both edit marks are in the new snapshot. The identical suffix after the
+// right mark tells us exactly where the same line ended in the old snapshot.
+fn Desktop.recolor(d: Desktop, old: str, edit: BufferEdit) needs { Gtk } {
+    let text = edit.text
+    let next_batch = Gtk.data(d.page.buf, c"paint-next")
+    if next_batch != 0 && edit.start > next_batch { return }
+    let bytes: [u8] = text
+    let first = if std.bytes.rfind_byte(bytes[0..edit.start], 10) is .Some(n) { n + 1 } else { 0u64 }
+    let next = std.bytes.find(bytes, edit.end, text.len(), "\n")
+    let limit = if next < text.len() { next + 1 } else { text.len() }
+    let tail = text.len() - limit
+    let prior = old.len() - tail
+    if next_batch != 0 {
+        // Rebase unpainted text across the edit; do not restart midway through a token.
+        if prior >= next_batch { Gtk.set_data(d.page.buf, c"paint-next", if tail == 0 { 0 } else { limit }) }
+        else { Gtk.set_data(d.page.buf, c"paint-next", limit + (next_batch - prior)) }
+    }
+    let offset = scalars(text[0..first])
+    if first > 0 {
+        let it = [0u64; 16]
+        Gtk.at_offset(d.page.buf, mut it, offset - 1)
+        if Gtk.tagged(it, d.page.tags[1]) != 0 { d.highlight(text); return }
+    }
+    // A changed delimiter can alter lexical state for the rest of the file.
+    if tail != 0 && (continues_string(old, first, prior) || continues_string(text, first, limit)) {
+        d.highlight(text)
+        return
+    }
+    d.paint(text, first, limit, offset)
+}
+
+fn continues_string(s: str, first: u64, limit: u64) -> bool {
+    let i = first
+    while i < limit {
+        let j = token_end(s, i)
+        if j > limit { return true }
+        i = j
+    }
+    false
+}
