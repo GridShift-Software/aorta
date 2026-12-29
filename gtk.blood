@@ -3,6 +3,31 @@ namespace aorta
 // GTK 3 / GtkSourceView 4, Linux and Windows x64. Widget handles are borrowed from
 // their parent container. GtkTextIter is opaque; reserve aligned scratch space.
 extern service Gtk {
+    fn set_env(key: std.ffi.CStr, value: std.ffi.CStr, overwrite: i32) -> i32 = "g_setenv";
+    fn resolution(screen: u64) -> f64 = "gdk_screen_get_resolution";
+    fn display() -> u64 = "gdk_display_get_default";
+    fn primary(display: u64) -> u64 = "gdk_display_get_primary_monitor";
+    fn work_area(monitor: u64, @ptr mut rect: [i32]) = "gdk_monitor_get_workarea";
+    fn titlebar(window: u64, widget: u64) = "gtk_window_set_titlebar";
+    fn get_titlebar(window: u64) -> u64 = "gtk_window_get_titlebar";
+    fn maximized(window: u64) -> i32 = "gtk_window_is_maximized";
+    fn maximize(window: u64) = "gtk_window_maximize";
+    fn restore_window(window: u64) = "gtk_window_unmaximize";
+    fn plain_button() -> u64 = "gtk_button_new";
+    fn style_context(widget: u64) -> u64 = "gtk_widget_get_style_context";
+    fn widget_state(widget: u64) -> u32 = "gtk_widget_get_state_flags";
+    fn foreground(context: u64, state: u32, @ptr mut color: [f64]) = "gtk_style_context_get_color";
+    @c_symbol("aorta_caption")
+    fn caption_callback() -> std.ffi.CFn<fn(u64, u64, u64) -> i32>;
+    fn focus_click(widget: u64, enabled: i32) = "gtk_widget_set_focus_on_click";
+    @c_symbol("gtk_window_iconify")
+    fn minimize_callback() -> std.ffi.CFn<fn(u64)>;
+    @c_symbol("gtk_window_close")
+    fn quit_callback() -> std.ffi.CFn<fn(u64)>;
+    @c_symbol("aorta_toggle_maximize")
+    fn maximize_callback() -> std.ffi.CFn<fn(u64, u64)>;
+    @c_symbol("aorta_window_state")
+    fn state_callback() -> std.ffi.CFn<fn(u64, u64, u64)>;
     fn init(argc: u64, argv: u64) -> i32 = "gtk_init_check";
     fn icon_name(name: std.ffi.CStr) = "gtk_window_set_default_icon_name";
     fn icon_file(path: std.ffi.CStr, error: u64) -> i32 = "gtk_window_set_default_icon_from_file";
@@ -126,6 +151,11 @@ extern service Gtk {
     fn height(widget: u64) -> i32 = "gtk_widget_get_allocated_height";
     fn width(widget: u64) -> i32 = "gtk_widget_get_allocated_width";
     fn mapped(widget: u64) -> i32 = "gtk_widget_get_mapped";
+    @c_symbol("aorta_frame")
+    fn tick_callback() -> std.ffi.CFn<fn(u64, u64, u64) -> i32>;
+    fn tick(widget: u64, callback: std.ffi.CFn<fn(u64, u64, u64) -> i32>, data: u64, destroy: u64) -> u32 = "gtk_widget_add_tick_callback";
+    fn frame_time(clock: u64) -> u64 = "gdk_frame_clock_get_frame_time";
+    fn redraw_area(widget: u64, x: i32, y: i32, width: i32, height: i32) = "gtk_widget_queue_draw_area";
     fn redraw(widget: u64) = "gtk_widget_queue_draw";
     fn h_align(widget: u64, align: i32) = "gtk_widget_set_halign";
     fn v_align(widget: u64, align: i32) = "gtk_widget_set_valign";
@@ -164,8 +194,6 @@ extern service Gtk {
     fn surface(cr: u64, image: u64, x: f64, y: f64) = "cairo_set_source_surface";
     fn blend(cr: u64, op: i32) = "cairo_set_operator";
     fn clip(cr: u64) = "cairo_clip";
-    fn group(cr: u64) = "cairo_push_group";
-    fn end_group(cr: u64) = "cairo_pop_group_to_source";
     fn paint(cr: u64) = "cairo_paint";
     fn pen(cr: u64, width: f64) = "cairo_set_line_width";
     fn start(cr: u64, x: f64, y: f64) = "cairo_move_to";

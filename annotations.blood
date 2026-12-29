@@ -29,7 +29,7 @@ fn Overlays.build(mut marks: Overlays, page: Page, extra: Extra) needs { Gtk } {
     let previous = -1i32
     for lens in extra.lenses {
         let line = lens.pos.line.to_i32()
-        let shift = if previous == line { 140 } else { 0 }
+        let shift = if previous == line { px(140) } else { 0 }
         if previous != line {
             let a = [0u64; 16]
             Gtk.at_line(page.buf, mut a, line)
@@ -95,8 +95,8 @@ fn Overlays.update(mut marks: Overlays, d: Desktop, mut c: Client, mut e: Editor
         Gtk.from_buffer(d.page.view, 2, rect[0], rect[1], mut x, mut y)
         // GTK adds the view margins again when positioning a text-window child.
         y -= Gtk.top_margin(d.page.view)
-        if hint { x += 4 } else { y -= 18; x += row.shift }
-        if y < -16 || y > height || Gtk.tagged(it, d.page.invisible) != 0 {
+        if hint { x += px(4) } else { y -= px(18); x += row.shift }
+        if y < -px(16) || y > height || Gtk.tagged(it, d.page.invisible) != 0 {
             x = -1000
             y = -1000
         }

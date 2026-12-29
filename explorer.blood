@@ -28,10 +28,10 @@ fn Explorer.populate(mut files: Explorer, entries: Vec<std.sys.DirEntry>, folder
         let label = Gtk.label(c"")
         Gtk.align(label, 0.0)
         Gtk.ellipsis(label, 2)
-        let line = Gtk.box_new(0, 9)
+        let line = Gtk.box_new(0, px(9))
         let glyph = if is_blood(entry.name) && !dir { drawing(3, 18, -1) } else { Gtk.label(c"") }
-        Gtk.request(glyph, 18, -1)
-        Gtk.inset(glyph, 14 + depth * 15)
+        Gtk.request(glyph, px(18), -1)
+        Gtk.inset(glyph, px(14 + depth * 15))
         if dir { caption(glyph, "▸") }
         else if !is_blood(entry.name) { caption(glyph, file_icon(entry.name)) }
         Gtk.name(glyph, c"filetype")

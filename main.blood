@@ -67,6 +67,9 @@ pub fn main() -> u8 {
                 folder = path_parent(editor.path) ?? "."
             } else { extra.push(move file) }
         }
+        // Aorta's custom frame is opaque. Let GDK present only damaged areas
+        // instead of uploading the entire layered window on every heartbeat.
+        if std.os.windows() { let _ = Gtk.set_env(c"GDK_WIN32_LAYERED", c"0", 0) }
         if Gtk.init(0, 0) == 0 {
             std.sys.Stdio.eprintln("Cannot open a graphical display")
             return 1

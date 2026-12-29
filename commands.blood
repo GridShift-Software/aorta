@@ -94,7 +94,7 @@ fn Desktop.palette(d: Desktop, blood: bool) -> Option<Action> needs { Gtk } {
     Gtk.decorations(popup, 0)
     Gtk.modal(popup, 1)
     Gtk.center(popup, 4)
-    Gtk.size(popup, 480, -1)
+    Gtk.size(popup, px(480), -1)
     let group = Gtk.accelerators()
     Gtk.bind(popup, group)
     defer Gtk.unref(group)

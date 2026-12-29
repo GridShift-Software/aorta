@@ -14,6 +14,10 @@ $aorta = "$env:LOCALAPPDATA\Programs\Aorta\bin\aorta.exe"
 
 ![Windows editor with three tabs and Blood LSP connected](windows/editor.png)
 
+The top toolbar doubles as the Windows title bar. Drag empty space to move the window, or double-click it to maximize or restore. The filename and unsaved marker still appear in the task switcher. Aorta uses the Windows display scale at startup. After changing your primary display's scale, relaunch the editor.
+
+At 100% scale the interface uses 13 px Segoe UI and the editor uses 14 px Consolas. At 150% the same sizes become 19.5 and 21 physical pixels. The Explorer, tab strip, window controls and welcome artwork scale with the text.
+
 The editor includes GTK 3, GtkSourceView 4, syntax definitions, themes and artwork. For Blood diagnostics, language-server features and compiler commands, install the Blood compiler on PATH and restart Aorta. Open only trusted Blood projects. The optional Platelet server reads `node.exe` and `server.js` from `%LOCALAPPDATA%\Aorta\blood-tools` or the absolute directory named by `AORTA_BLOOD_TOOLS`.
 
 ## Updates and removal
@@ -51,6 +55,18 @@ powershell.exe -NoProfile -File packaging/windows/test-msi.ps1 -Msi .build/Aorta
 For an end-to-end test, use a clean interactive Windows account. The script installs the editor, checks both shortcuts, launches it, removes a known test asset, verifies repair restores the original bytes, then uninstalls and checks for leftovers. It refuses to start when an existing Aorta installation or shortcut is present.
 
 ```powershell
-$setup = (Get-ChildItem dist\Aorta-*-windows-x64-setup.exe | Select-Object -First 1).FullName
+$setup = (Get-ChildItem dist\Aorta-*-windows-x64-setup.exe | Sort-Object LastWriteTime -Descending | Select-Object -First 1).FullName
 powershell.exe -NoProfile -File packaging/windows/test-setup.ps1 -Setup $setup
 ```
+
+## Check animation timing
+
+With the installed editor closed, run the following on an interactive Windows desktop. Leave the test window visible. The script uses a temporary preferences folder and samples changing pixels beside the heart. It reports visible updates and the intervals between them. The heart itself pauses between beats.
+
+```powershell
+$editor = "$env:LOCALAPPDATA\Programs\Aorta\bin\aorta.exe"
+python -B packaging/windows/test-motion.py $editor --maximize
+python -B packaging/windows/test-motion.py $editor --simulate-150
+```
+
+The second command simulates a 2560×1600 window with 144 DPI in GTK on a 100% desktop. It leaves the system display settings intact. Use `--theme bone` or `--insane` to check the other effects.
