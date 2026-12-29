@@ -8,7 +8,9 @@ Aorta is a **multi-language desktop code editor written in Blood** for Linux and
 
 ## Windows
 
-Run `Aorta-<version>-windows-x64-setup.exe` and choose **Install Aorta**. Setup works offline and installs the editor for your account. Open it from Start or enable the optional desktop shortcut. GTK and the language definitions are included. Install Blood separately for compiler commands and Blood LSP.
+[Download Aorta 0.2.1 for Windows x64](https://github.com/GridShift-Software/aorta/releases/download/v0.2.1/Aorta-0.2.1-windows-x64-setup.exe) · [Release notes and checksum](https://github.com/GridShift-Software/aorta/releases/tag/v0.2.1)
+
+Run the installer and choose **Install Aorta**. The installer is unsigned, so Windows may show a publisher warning. Setup works offline and installs the editor for your account. Open it from Start or enable the optional desktop shortcut. GTK and the language definitions are included. Install Blood separately for compiler commands and Blood LSP.
 
 Run the same setup file again to repair or uninstall Aorta. Uninstalling keeps your documents and preferences. See the [Windows build and verification guide](docs/windows.md) for screenshots, prerequisites and packaging commands.
 
