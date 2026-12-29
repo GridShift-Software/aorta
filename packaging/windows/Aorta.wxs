@@ -1,0 +1,79 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <Product Id="$(var.ProductCode)" Name="Aorta" Version="$(var.Version)" Language="1033"
+           Manufacturer="GridShift-Software" UpgradeCode="$(var.UpgradeCode)">
+    <Package InstallerVersion="500" InstallScope="perUser" InstallPrivileges="limited"
+             Compressed="yes" Description="Aorta desktop editor for Windows x64" />
+    <Media Id="1" Cabinet="Aorta.cab" EmbedCab="yes" CompressionLevel="high" />
+
+    <!-- Remove obsolete files inside the transaction so a failed update can roll back. -->
+    <MajorUpgrade Schedule="afterInstallInitialize" MigrateFeatures="yes"
+                  DowngradeErrorMessage="A newer version of Aorta is already installed." />
+    <Upgrade Id="$(var.UpgradeCode)">
+      <UpgradeVersion Minimum="$(var.Version)" Maximum="$(var.Version)" IncludeMinimum="yes"
+                      IncludeMaximum="yes" OnlyDetect="yes" Property="OTHER_BUILD" />
+    </Upgrade>
+    <Condition Message="A different build of this version is installed. Use its original installer to repair it.">
+      Installed OR NOT OTHER_BUILD
+    </Condition>
+    <Condition Message="Aorta installs for your Windows account only.">
+      Installed OR NOT ALLUSERS
+    </Condition>
+    <Condition Message="Aorta requires 64-bit Windows.">Installed OR VersionNT64</Condition>
+    <Property Id="EXISTING_EDITOR">
+      <DirectorySearch Id="EditorFolder" Path="[LocalAppDataFolder]Programs\Aorta\bin" Depth="0">
+        <FileSearch Id="EditorFile" Name="aorta.exe" />
+      </DirectorySearch>
+    </Property>
+    <Condition Message="Move the existing Aorta program out of the installation folder and try again.">
+      Installed OR WIX_UPGRADE_DETECTED OR NOT EXISTING_EDITOR
+    </Condition>
+
+    <Icon Id="Aorta.ico" SourceFile="$(var.Stage)\bin\assets\aorta.ico" />
+    <Property Id="ARPPRODUCTICON" Value="Aorta.ico" />
+    <Property Id="ARPNOMODIFY" Value="1" />
+    <!-- Repair needs the matching embedded cabinet from setup. -->
+    <Property Id="ARPNOREPAIR" Value="1" />
+    <Property Id="ARPURLINFOABOUT" Value="https://github.com/GridShift-Software/aorta" />
+    <SetProperty Id="ARPINSTALLLOCATION" Value="[AortaRoot]" After="CostFinalize" Sequence="execute" />
+    <Property Id="INSTALLLEVEL" Value="1" />
+    <Property Id="DESKTOPSHORTCUT" Secure="yes" />
+
+    <Directory Id="TARGETDIR" Name="SourceDir">
+      <Directory Id="LocalAppDataFolder">
+        <Directory Id="UserPrograms" Name="Programs">
+          <Directory Id="AortaRoot" Name="Aorta" />
+        </Directory>
+      </Directory>
+      <Directory Id="PersonalFolder" />
+      <Directory Id="ProgramMenuFolder">
+        <Component Id="StartLink" Guid="5EDA278B-E520-4CEB-AE25-407A38CE0EF9" Win64="yes">
+          <RegistryKey Root="HKCU" Key="Software\GridShift-Software\Aorta\Installer">
+            <RegistryValue Name="Product" Value="[ProductCode]" Type="string" KeyPath="yes" />
+            <RegistryValue Name="Path" Value="[AortaRoot]" Type="string" />
+          </RegistryKey>
+          <Shortcut Id="StartAorta" Name="Aorta" Description="Open Aorta" Target="[AortaRoot]bin\aorta.exe"
+                    WorkingDirectory="PersonalFolder" Icon="Aorta.ico" />
+          <RemoveFolder Id="RemovePrograms" Directory="UserPrograms" On="uninstall" />
+        </Component>
+      </Directory>
+      <Directory Id="DesktopFolder">
+        <Component Id="DesktopLink" Guid="9A1C3AC2-2B5F-40B4-8CD7-43AE4BD9D58A" Win64="yes">
+          <RegistryValue Root="HKCU" Key="Software\GridShift-Software\Aorta\Installer"
+                         Name="DesktopShortcut" Value="1" Type="integer" KeyPath="yes" />
+          <Shortcut Id="DesktopAorta" Name="Aorta" Description="Open Aorta" Target="[AortaRoot]bin\aorta.exe"
+                    WorkingDirectory="PersonalFolder" Icon="Aorta.ico" />
+        </Component>
+      </Directory>
+    </Directory>
+
+    <Feature Id="Editor" Title="Aorta" Level="1" Absent="disallow" Display="hidden">
+      <ComponentRef Id="StartLink" />
+      <ComponentGroupRef Id="Payload" />
+    </Feature>
+    <Feature Id="Desktop" Title="Desktop shortcut" Level="2" Display="hidden">
+      <Condition Level="1">DESKTOPSHORTCUT = "1"</Condition>
+      <ComponentRef Id="DesktopLink" />
+    </Feature>
+  </Product>
+</Wix>

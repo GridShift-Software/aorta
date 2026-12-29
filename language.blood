@@ -82,8 +82,8 @@ fn Editor.diagnose(mut e: Editor, verb: str) needs { std.sys.Process } {
     if !e.exists || e.saved != e.doc.text { e.notice = "Save first (Ctrl-S)"; return }
     let cmd = std.sys.command("blood")
     // Launch from the document's directory, not the desktop launcher's cwd.
-    cmd.cwd = std.path.parent(e.path) ?? ""
-    let leaf = std.path.file_name(e.path) ?? { e.notice = "Invalid filename"; return }
+    cmd.cwd = path_parent(e.path) ?? ""
+    let leaf = path_name(e.path) ?? { e.notice = "Invalid filename"; return }
     cmd.args = [verb.clone(), "--no-color", "--format=compact", "./$leaf"]
     cmd.timeout_ns = 15000000000
     e.findings.clear()
@@ -109,12 +109,17 @@ fn Editor.diagnose(mut e: Editor, verb: str) needs { std.sys.Process } {
 fn diagnostic_offset(path: str, text: str, message: str) -> Option<u64> {
     let locations = message.split(" at ")
     let location = if message.starts_with("[") { locations[locations.len() - 1].clone() } else { message.clone() }
-    let parts = location.split(":")
-    if parts.len() < 3 || parts[0].is_empty() { return .None }
-    let file = std.path.normalize(parts[0])
-    if file != path && !path.ends_with("/$file") { return .None }
-    let row = std.num.parse_u64(parts[1]) ?? { return .None }
-    let col = std.num.parse_u64(parts[2].split(" ")[0]) ?? { return .None }
+    // Skip the volume prefix so the colon in C:\src isn't a row separator.
+    let start = if std.os.target() is .Windows { std.path.parse_win_prefix(location).prefix_end } else { 0u64 }
+    let end_file = location.find_from(":", start) ?? { return .None }
+    if end_file == 0 { return .None }
+    let file = path_key(std.path.normalize_in(std.path.host_flavor(), location[0..end_file].clone()))
+    let current = path_key(path)
+    if current != file && !current.ends_with("/$file") { return .None }
+    let parts = location[(end_file + 1)..location.len()].clone().split(":")
+    if parts.len() < 2 { return .None }
+    let row = std.num.parse_u64(parts[0]) ?? { return .None }
+    let col = std.num.parse_u64(parts[1].split(" ")[0]) ?? { return .None }
     if row == 0 || col == 0 { return .None }
     let at = 0u64
     for _ in 1u64..row { at = (text.find_from("\n", at) ?? { return .None }) + 1 }

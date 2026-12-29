@@ -70,13 +70,13 @@ fn Panel.update(mut panel: Panel, d: Desktop, mut c: Client, e: Editor) needs { 
 
 fn Desktop.navigate(mut d: Desktop, mut e: Editor, mut files: Explorer, target: Location) needs { Gtk, std.sys.Fs, std.os.Libc } {
     if target.path.is_empty() { e.notice = "Definition is not a local file"; return }
-    if target.path != e.path {
+    if !same_path(target.path, e.path) {
         if !(std.sys.Fs.exists(target.path) ?? false) { e.notice = "Definition source unavailable"; return }
         if !d.open_file(mut e, target.path) { return }
         files.mark(e.path)
     }
     e.doc.at = target.pos.byte(e.doc.text)
-    e.notice = "${std.path.file_name(e.path) ?? e.path.clone()}:${target.pos.line + 1}"
+    e.notice = "${path_name(e.path) ?? e.path.clone()}:${target.pos.line + 1}"
     d.jump(e.doc)
     Gtk.focus(d.page.view)
 }

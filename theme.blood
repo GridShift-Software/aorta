@@ -109,8 +109,61 @@ menuitem:hover, menubar > menuitem:hover, #files row:hover, #symbols row:hover {
 #aorta scrollbar slider:hover { background: @signal; }
 tooltip { font: 13px monospace; }
 "#)
+    if std.os.windows() { css.push(windows_style()) }
     provide { std.mem.Arena } {
         let data = std.ffi.CStr.from_str(css) ?? { return false }
         return Gtk.style(provider, data, -1, 0) != 0
     }
+}
+
+// GTK resolves points against the screen DPI, including fractional Windows
+// scaling. At 96 DPI the UI is 13 px, code is 14 px and tabs are 35 px tall.
+fn windows_style() -> str {
+    r#"
+window#aorta, #tools, #palette, #appearance, #foot, #sidebar, #files, #symbols, menu,
+#files label, #symbols label, #launch button, #suggestions button {
+    font: 9.75pt "Segoe UI", sans-serif;
+}
+window#aorta decoration {
+    border-radius: 0; box-shadow: none; background: @panel;
+    margin: 3pt; border: 1px solid @rule;
+}
+window#aorta.maximized decoration { margin: 0; border: 0; }
+#tools.titlebar {
+    border: none; border-bottom: 1px solid @rule; border-radius: 0;
+    padding: 0 0 0 9pt; background: @panel; box-shadow: none; min-height: 27pt;
+}
+#tools #brand { margin-right: 4pt; }
+#tools menubar { border: 0; box-shadow: none; }
+#tools menuitem { padding: 0 6pt; }
+#tools #theme { padding: 0 7pt; margin: 4.5pt 6pt; }
+#tools #caption-buttons button {
+    min-width: 34.5pt; min-height: 27pt;
+    padding: 0; margin: 0; border-radius: 0; color: @ink;
+}
+#tools #caption-buttons #exit:hover { background: #c42b1c; color: white; }
+#tools #caption-buttons #exit:active { background: #9f2018; }
+#find, #search, #palette entry, #foot, #keys, #shortcut, tooltip {
+    font: 9pt "Segoe UI", sans-serif;
+}
+#find { margin: 4.5pt 0; padding: 0 7pt; min-height: 16.5pt; }
+#search { margin: 7.5pt 9pt 4pt; min-height: 18pt; }
+#sidehead { min-height: 26.25pt; padding: 0 12pt; }
+#explorer, #section, #files #filetype { font: 600 8.25pt "Segoe UI", sans-serif; }
+#root { font-size: 9pt; }
+#files label, #symbols label { padding: 0 8pt 0 0; min-height: 16.5pt; }
+#symbols label { padding-left: 12pt; }
+#files #filetype { padding: 0; }
+#tabs tab { padding: 0 6pt 0 11pt; min-height: 26.25pt; }
+#tabs #close { font-size: 12pt; padding: 0 4pt; }
+#code, #code text, #code border { font: 10.5pt "Consolas", monospace; }
+#code #lens, #code #hint { font: 8.25pt "Consolas", monospace; }
+#suggestions { font-size: 9pt; }
+#foot { min-height: 16.5pt; padding: 0 12pt; }
+#wordmark { font: 900 27.75pt "Consolas", monospace; letter-spacing: 7.5pt; padding: 0 0 9pt 7.5pt; }
+#launch button { padding: 4pt 7.5pt; font-size: 10.5pt; }
+#launch #glyph { font-family: "Consolas", monospace; }
+#pulse, #vein, #bone { font: bold 9pt "Consolas", monospace; }
+#palette button, #appearance button { padding: 5pt 7.5pt; }
+"#
 }

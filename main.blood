@@ -33,8 +33,8 @@ fn Editor.save(mut e: Editor) needs { std.sys.Fs, std.os.Libc } {
 fn desktop_icon() needs { Gtk, std.sys.Process, std.sys.Fs } {
     Gtk.icon_name(c"aorta")
     let exe = std.sys.Process.self_path() ?? { return }
-    let dir = std.path.parent(exe) ?? { return }
-    let icon = std.path.join(dir, "assets/aorta-128.png")
+    let dir = path_parent(exe) ?? { return }
+    let icon = path_join(path_join(dir, "assets"), "aorta-128.png")
     if !(std.sys.Fs.exists(icon) ?? false) { return }
     provide { std.mem.Arena } {
         let path = std.ffi.CStr.from_str(icon) ?? { return }
@@ -61,12 +61,15 @@ pub fn main() -> u8 {
                 return 1
             }
             file.path = std.sys.Fs.resolve(path) ?? path.clone()
-            if !seen.insert(file.path.clone()) { continue }
+            if !seen.insert(path_key(file.path)) { continue }
             if editor.path.is_empty() {
                 editor = move file
-                folder = std.path.parent(editor.path) ?? "."
+                folder = path_parent(editor.path) ?? "."
             } else { extra.push(move file) }
         }
+        // Aorta's custom frame is opaque. Let GDK present only damaged areas
+        // instead of uploading the entire layered window on every heartbeat.
+        if std.os.windows() { let _ = Gtk.set_env(c"GDK_WIN32_LAYERED", c"0", 0) }
         if Gtk.init(0, 0) == 0 {
             std.sys.Stdio.eprintln("Cannot open a graphical display")
             return 1

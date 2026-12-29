@@ -26,17 +26,22 @@ fn Preferences.serialize(settings: Preferences) -> str {
 }
 
 fn preferences_path() -> str needs { std.sys.Env } {
+    if std.os.windows() {
+        let appdata = std.os.env("APPDATA") ?? { return "" }
+        if !std.path.is_abs_in(std.path.host_flavor(), appdata) { return "" }
+        return path_join(path_join(appdata, "Aorta"), "appearance")
+    }
     let dir = std.os.env("XDG_CONFIG_HOME") ?? ""
     if !dir.starts_with("/") {
         let home = std.os.env("HOME") ?? ""
         if !home.starts_with("/") { return "" }
-        dir = std.path.join(home, ".config")
+        dir = path_join(home, ".config")
     }
-    std.path.join(dir, "aorta/appearance")
+    path_join(dir, "aorta/appearance")
 }
 
 fn Preferences.write(settings: Preferences, path: str) -> bool needs { std.sys.Fs, std.os.Libc } {
-    let dir = std.path.parent(path) ?? { return false }
+    let dir = path_parent(path) ?? { return false }
     std.sys.Fs.make_dir_all(dir) ?? { return false }
     std.os.save_atomic(path, settings.serialize()) ?? { return false }
     true
@@ -45,7 +50,7 @@ fn Preferences.write(settings: Preferences, path: str) -> bool needs { std.sys.F
 struct Appearance {
     provider: u64, button: u64, rows: Vec<u64>, toggle: u64, logo: u64,
     canvas: u64, controls: u64, monitor: u64,
-    settings: Preferences = Preferences {}, frame: u64 = 0
+    settings: Preferences = Preferences {}
 }
 
 fn appearance(bar: u64, sidebar: u64, stack: u64, logo: u64, tools: Vec<Tool>) -> Appearance needs { Gtk } {
@@ -58,7 +63,7 @@ fn appearance(bar: u64, sidebar: u64, stack: u64, logo: u64, tools: Vec<Tool>) -
     Gtk.name(popup, c"appearance")
     Gtk.attach(button, popup)
     let options = Gtk.box_new(1, 3)
-    Gtk.request(options, 234, -1)
+    Gtk.request(options, px(234), -1)
     Gtk.add(popup, options)
     let title = Gtk.label(c"COLOR THEME")
     Gtk.align(title, 0.0)
@@ -70,7 +75,7 @@ fn appearance(bar: u64, sidebar: u64, stack: u64, logo: u64, tools: Vec<Tool>) -
     for i in 0u64..3 {
         let row = Gtk.button(c"")
         Gtk.destroy(Gtk.child(row))
-        let line = Gtk.box_new(0, 12)
+        let line = Gtk.box_new(0, px(12))
         let swatch = Gtk.label(c"Aa")
         Gtk.name(swatch, samples[i])
         Gtk.pack(line, swatch, 0, 0, 0)
@@ -99,11 +104,11 @@ fn appearance(bar: u64, sidebar: u64, stack: u64, logo: u64, tools: Vec<Tool>) -
     let canvas = Gtk.box_new(1, 0)
     let _ = Gtk.on_draw(canvas, c"draw", Gtk.draw_callback(), 0, 0, 0)
     Gtk.layer(stack, canvas)
-    let controls = Gtk.box_new(1, 6)
+    let controls = Gtk.box_new(1, px(6))
     Gtk.name(controls, c"launch")
     Gtk.h_align(controls, 3)
     Gtk.v_align(controls, 3)
-    Gtk.above(controls, 266)
+    Gtk.above(controls, px(266))
     Gtk.pack(canvas, controls, 1, 1, 0)
     let wordmark = Gtk.label(c"AORTA")
     Gtk.name(wordmark, c"wordmark")
@@ -115,6 +120,8 @@ fn appearance(bar: u64, sidebar: u64, stack: u64, logo: u64, tools: Vec<Tool>) -
     }
     let monitor = drawing(1, -1, 116)
     Gtk.pack(sidebar, monitor, 0, 1, 0)
+    let _ = Gtk.tick(canvas, Gtk.tick_callback(), controls, 0)
+    let _ = Gtk.tick(monitor, Gtk.tick_callback(), 0, 0)
     let provider = Gtk.css()
     Gtk.install(Gtk.screen(), provider, 600)
     Gtk.unref(provider)
@@ -124,11 +131,11 @@ fn appearance(bar: u64, sidebar: u64, stack: u64, logo: u64, tools: Vec<Tool>) -
 fn launch_action(controls: u64, tool: Tool) needs { Gtk } {
     let button = Gtk.button(c"")
     Gtk.destroy(Gtk.child(button))
-    let line = Gtk.box_new(0, 12)
+    let line = Gtk.box_new(0, px(12))
     let icon = if tool.action == .New { c"＋" } else if tool.action == .Open { c"↗" }
         else if tool.action == .Folder { c"▸" } else { c"›_" }
     let glyph = Gtk.label(icon)
-    Gtk.request(glyph, 20, -1)
+    Gtk.request(glyph, px(20), -1)
     Gtk.name(glyph, c"glyph")
     Gtk.pack(line, glyph, 0, 0, 0)
     let name = Gtk.label(c"")
@@ -140,9 +147,9 @@ fn launch_action(controls: u64, tool: Tool) needs { Gtk } {
     caption(keys, tool.keys)
     Gtk.pack(line, keys, 0, 0, 0)
     Gtk.add(button, line)
-    Gtk.request(button, 310, -1)
+    Gtk.request(button, px(310), -1)
     Gtk.pack(controls, button, 0, 1, 0)
-    let _ = Gtk.connect(button, c"clicked", Gtk.symbol(0, c"gtk_button_clicked"), tool.button, 0, 2)
+    let _ = Gtk.connect(button, c"clicked", Gtk.clicked().raw(), tool.button, 0, 2)
 }
 
 fn Desktop.welcome(d: Desktop) -> bool needs { Gtk } {
@@ -197,40 +204,34 @@ fn Desktop.animate(mut d: Desktop, edited: bool, path: str, mut e: Editor) needs
         d.apply_theme(settings)
         if !settings.write(path) { e.notice = "Appearance changed for this session only"; d.refresh(e) }
     }
-    let now = std.perf.now_ns()
     if edited {
+        let now = std.perf.now_ns()
         Gtk.set_data(d.ui.monitor, c"edit", now)
         Gtk.set_data(d.ui.canvas, c"edit", now)
-    }
-    if now < d.ui.frame { return }
-    if d.welcome() { Gtk.above(d.ui.controls, welcome_margin(Gtk.height(d.ui.canvas))) }
-    d.ui.frame = now + if settings.insane { 28000000 } else { 48000000 }
-    for panel in [d.ui.monitor, d.ui.canvas] {
-        if Gtk.mapped(panel) != 0 { Gtk.redraw(panel) }
     }
 }
 
 fn Desktop.artwork(d: Desktop) needs { Gtk, std.sys.Process, std.sys.Env, std.sys.Fs } {
     let exe = std.sys.Process.self_path() ?? { return }
-    let dir = std.path.parent(exe) ?? { return }
-    let assets = std.path.join(dir, "assets")
+    let dir = path_parent(exe) ?? { return }
+    let assets = path_join(dir, "assets")
     let logo = "aorta-128.png"
-    if !(std.sys.Fs.exists(std.path.join(assets, logo)) ?? false) {
-        let data = std.os.env("XDG_DATA_HOME") ?? std.path.join(std.os.env("HOME") ?? "", ".local/share")
+    if !(std.sys.Fs.exists(path_join(assets, logo)) ?? false) {
+        let data = std.os.env("XDG_DATA_HOME") ?? path_join(std.os.env("HOME") ?? "", ".local/share")
         if !data.starts_with("/") { return }
-        assets = std.path.join(data, "aorta")
+        assets = path_join(data, "aorta")
     }
     provide { std.mem.Arena } {
-        let styles = std.ffi.CStr.from_str(std.path.join(assets, "styles")) ?? { return }
+        let styles = std.ffi.CStr.from_str(path_join(assets, "styles")) ?? { return }
         Gtk.scheme_dir(Gtk.schemes(), styles)
         for name in [logo.clone(), "heart.png"] {
-            let file = std.ffi.CStr.from_str(std.path.join(assets, name)) ?? { continue }
+            let file = std.ffi.CStr.from_str(path_join(assets, name)) ?? { continue }
             let image = Gtk.png(file)
             if Gtk.image_width(image) <= 0 { Gtk.release_surface(image); continue }
-            if name == logo { prepare_art(d.ui.logo, image, 64) }
+            if name == logo { prepare_art(d.ui.logo, image, 64, false) }
             else {
-                prepare_art(d.ui.canvas, image, 520)
-                prepare_art(d.ui.monitor, image, 138)
+                prepare_art(d.ui.canvas, image, px(520), true)
+                prepare_art(d.ui.monitor, image, px(138), true)
             }
             Gtk.release_surface(image)
         }
@@ -239,7 +240,7 @@ fn Desktop.artwork(d: Desktop) needs { Gtk, std.sys.Process, std.sys.Env, std.sy
 
 // Filter the full-resolution source once. The animations then resample a
 // nearby size, especially important for the small, always-on ECG display.
-fn prepare_art(widget: u64, image: u64, width: i32) needs { Gtk } {
+fn prepare_art(widget: u64, image: u64, width: i32, heart: bool) needs { Gtk } {
     let scale = width.to_f64() / Gtk.image_width(image).to_f64()
     let height = std.num.max(1, (Gtk.image_height(image).to_f64() * scale + 0.5).to_i32())
     let bitmap = Gtk.bitmap(0, width, height)
@@ -249,5 +250,20 @@ fn prepare_art(widget: u64, image: u64, width: i32) needs { Gtk } {
     Gtk.surface(cr, image, 0.0, 0.0)
     Gtk.paint(cr)
     Gtk.release_context(cr)
-    Gtk.own(widget, c"image", bitmap, Gtk.symbol(0, c"cairo_surface_destroy"))
+    Gtk.own(widget, c"image", bitmap, Gtk.destroy_callback().raw())
+    if !heart { return }
+    // Difference and HSL hue are expensive at laptop resolutions. Apply
+    // both once to the filtered heart, before animating its size.
+    let paper = Gtk.bitmap(0, width, height)
+    let tint = Gtk.context(paper)
+    Gtk.rgba(tint, 1.0, 1.0, 1.0, 1.0)
+    Gtk.paint(tint)
+    Gtk.surface(tint, bitmap, 0.0, 0.0)
+    Gtk.blend(tint, 23)
+    Gtk.paint(tint)
+    Gtk.blend(tint, 25)
+    red(tint, 2, 1.0)
+    Gtk.paint(tint)
+    Gtk.release_context(tint)
+    Gtk.own(widget, c"paper-image", paper, Gtk.destroy_callback().raw())
 }

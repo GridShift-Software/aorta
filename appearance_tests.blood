@@ -26,6 +26,20 @@ test "appearance persists outside the workspace and replaces an older selection"
     }
 }
 
+test "fractional DPI scales the interface and the welcome actions fit under the heart" {
+    assert layout_scale(-1.0) == 1.0
+    assert layout_scale(96.0) == 1.0
+    assert layout_scale(120.0) == 1.25
+    assert layout_scale(144.0) == 1.5
+    assert layout_scale(168.0) == 1.75
+    for height in [360.0f64, 450.0, 660.0, 1000.0] {
+        let size = welcome_size(900.0, height)
+        let center = welcome_center(height)
+        assert center >= size * 0.5
+        assert center + size * 0.5 + 220.0 <= height
+    }
+}
+
 test "heartbeat has two contractions, a resting interval and a continuous loop" {
     assert heartbeat(0.14) > 0.99
     assert heartbeat(0.35) > 0.5 && heartbeat(0.35) < 0.54
@@ -56,6 +70,11 @@ test "changing theme and motion preserves the active buffer and undo history" {
         let d = build_window()
         defer Gtk.unref(d.changed)
         defer Gtk.destroy(d.window)
+        if std.os.windows() {
+            let bar = Gtk.get_titlebar(d.window)
+            assert bar != 0 && Gtk.parent(d.find_bar) == bar
+            assert Gtk.parent(d.ui.button) == bar
+        }
         let e = sample("fn pulse() {}")
         d.display(e, true)
         let buf = d.page.buf

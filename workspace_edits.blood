@@ -5,7 +5,7 @@ fn rename_dialog(d: Desktop, e: Editor) -> str needs { Gtk } {
     defer Gtk.destroy(dialog)
     Gtk.title(dialog, c"Rename Symbol")
     Gtk.transient(dialog, d.window)
-    Gtk.size(dialog, 360, -1)
+    Gtk.size(dialog, px(360), -1)
     let input = Gtk.search_box()
     Gtk.pack(Gtk.content(dialog), input, 0, 1, 10)
     let _ = Gtk.action(dialog, c"Cancel", 0)
@@ -62,11 +62,12 @@ fn Desktop.preview(d: Desktop, e: Editor, c: Client) -> Option<Vec<Revision>> ne
     let expected = if rename { c.extra.original.clone() } else { "" }
     while changes.next_field()? is .Some(field) {
         let uri = std.text.from_utf8_slice(field.key_raw) ?? { return .None }
-        let path = local_path(uri) ?? { return .None }
+        let path = local_path(uri, e.path) ?? { return .None }
         let source = e.doc.text.clone()
-        if path != e.path {
-            if !rename || c.single || !path.starts_with("${c.root}/") || !is_blood(path) { return .None }
-            if (std.sys.Fs.resolve(path) ?? "") != path { return .None }
+        if !same_path(path, e.path) {
+            if !rename || c.single || !is_blood(path) { return .None }
+            if !std.path.is_under_in(std.path.host_flavor(), path, c.root) { return .None }
+            if !same_path(std.sys.Fs.resolve(path) ?? "", path) { return .None }
             let .Some(file) = load(path) else { return .None }
             source = file.doc.text.clone()
             if d.lookup(e, path) is .Some(index) {

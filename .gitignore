@@ -7,3 +7,6 @@
 *.o
 *.obj
 /aorta
+/.build/
+/dist/
+/packaging/windows/__pycache__/

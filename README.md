@@ -4,7 +4,13 @@
 
 [Release history](CHANGELOG.md) · [Contributing and Git Flow](CONTRIBUTING.md)
 
-Aorta is a **multi-language desktop code editor written in Blood**. All application code, including the library bindings, is Blood. It uses GTK 3 and GtkSourceView 4 for the native window, file dialogs, text input, selection, clipboard, scrolling, and undo/redo. There is no terminal UI or web runtime.
+Aorta is a **multi-language desktop code editor written in Blood** for Linux and Windows x64. The editor and its library bindings use Blood, GTK 3 and GtkSourceView 4. The Windows setup wizard uses WPF and Windows Installer.
+
+## Windows
+
+Run `Aorta-<version>-windows-x64-setup.exe` and choose **Install Aorta**. Setup works offline and installs the editor for your account. Open it from Start or enable the optional desktop shortcut. GTK and the language definitions are included. Install Blood separately for compiler commands and Blood LSP.
+
+Run the same setup file again to repair or uninstall Aorta. Uninstalling keeps your documents and preferences. See the [Windows build and verification guide](docs/windows.md) for screenshots, prerequisites and packaging commands.
 
 ## Launch
 
@@ -27,7 +33,7 @@ Choose **Theme** in the upper-right corner. **Pulse** pairs black with bright re
 
 **Insane Mode** is a separate switch in the same menu. Turn it on for blood rain and faster pulses. Close the last tab to see the full animation on the welcome screen. Start typing there or press Ctrl+N to write in a blank document.
 
-Aorta saves both choices in `$XDG_CONFIG_HOME/aorta/appearance` (normally `~/.config/aorta/appearance`). Set `insane=false` in that file to disable the effects before launch.
+Aorta saves both choices in `%APPDATA%\Aorta\appearance` on Windows and `$XDG_CONFIG_HOME/aorta/appearance` (normally `~/.config/aorta/appearance`) on Linux. Set `insane=false` in that file to disable the effects before launch.
 
 ### Language support
 
@@ -63,7 +69,7 @@ Put `blood` on PATH and open a **trusted** project. Aorta uses **Platelet** when
 
 ### Optional: Blood Platelet
 
-The external stdio server from Blood Platelet works without VS Code. To install from a trusted Platelet 0.2.0 VSIX with Node.js 22 and unzip:
+The external stdio server from Blood Platelet works without VS Code. On Windows put `server.js` and `node.exe` together in `%LOCALAPPDATA%\Aorta\blood-tools`. On Linux, install from a trusted Platelet 0.2.0 VSIX with Node.js 22 and unzip:
 
 ```sh
 dest="$HOME/.local/share/aorta/blood-tools"
@@ -72,7 +78,7 @@ unzip -jo blood-platelet-0.2.0.vsix extension/dist/server.js extension/dist/THIR
 ln -sfn "$(command -v node)" "$dest/node"
 ```
 
-Set `AORTA_BLOOD_TOOLS` to another absolute directory containing `server.js` and `node`, or to an empty string to disable it. Aorta never looks in the opened project for these executables.
+Set `AORTA_BLOOD_TOOLS` to another absolute directory containing both files, or to an empty string to disable it. Aorta never looks in the opened project for these executables.
 
 - Hover a standard-library method or struct field for documentation and a focused declaration preview. Ctrl+click an export alias to follow its function.
 - Click the counts above functions to follow references or implementations. One result jumps directly; multiple results appear in the lower sidebar. Concrete functions omit implementation counts.
@@ -93,7 +99,7 @@ Without Platelet, Blood 0.0.19 does not advertise LSP completion or formatting. 
 
 See the [local comparison with Helix](docs/performance.md) for the benchmark method, results and limitations.
 
-Tested on 64-bit Linux with Blood 0.0.19, Clang, GTK 3 and GtkSourceView 4. Install the development libraries (Debian/Ubuntu: `libgtk-3-dev libgtksourceview-4-dev`), then:
+For Windows x64, follow the [Windows build instructions](docs/windows.md). For Linux, use Blood 0.0.25, Clang, GTK 3 and GtkSourceView 4. Install the development libraries (Debian/Ubuntu: `libgtk-3-dev libgtksourceview-4-dev`), then:
 
 ```sh
 blood check

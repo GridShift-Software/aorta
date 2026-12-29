@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Integrate the Windows caption buttons into the editor toolbar, scale text and layout at fractional DPI, and synchronize the heart animation with GTK's frame clock.
+
+- Add Windows x64 support and a per-user offline installer with Start menu and optional desktop shortcuts, updates, repair and removal.
+- Handle Windows drive letters, UNC shares, Unicode paths and file URIs in the editor, compiler diagnostics and language server.
+
 - Coalesce queued edits, sync changed GTK ranges, color Blood files progressively and defer symbol reindexing during typing. Preserve atomic saves and external-change checks.
 
 - Integrate optional Blood Platelet with enhanced hover docs, reference and implementation counts, signature help, parameter hints, navigation, completion, formatting, quick fixes and workspace rename.

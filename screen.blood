@@ -10,13 +10,14 @@ struct Desktop {
 fn build_window() -> Desktop needs { Gtk } {
     let window = Gtk.window(0)
     Gtk.name(window, c"aorta")
-    Gtk.size(window, 1216, 800)
+    window_size(window)
     let root = Gtk.box_new(1, 0)
     Gtk.add(window, root)
     let bar = Gtk.box_new(0, 4)
     Gtk.name(bar, c"tools")
-    Gtk.pack(root, bar, 0, 0, 0)
-    let brand = drawing(2, 32, 32)
+    window_bar(window, root, bar)
+    let mark_size = if std.os.windows() { 23 } else { 32 }
+    let brand = drawing(2, mark_size, mark_size)
     Gtk.name(brand, c"brand")
     Gtk.pack(bar, brand, 0, 0, 0)
     let group = Gtk.accelerators()
@@ -27,7 +28,7 @@ fn build_window() -> Desktop needs { Gtk } {
     Gtk.name(find_bar, c"find")
     Gtk.placeholder(find_bar, c"Search in file")
     Gtk.tip(find_bar, c"Ctrl+F to search · Enter for next · Esc to return to the editor")
-    Gtk.request(find_bar, 304, -1)
+    Gtk.request(find_bar, px(304), -1)
     Gtk.center_widget(bar, find_bar)
     let find_changed = Gtk.label(c"")
     let find_exit = Gtk.button(c"")
@@ -35,13 +36,13 @@ fn build_window() -> Desktop needs { Gtk } {
         Gtk.no_show(flag, 1)
         Gtk.pack(bar, flag, 0, 0, 0)
     }
-    let _ = Gtk.connect(find_bar, c"changed", Gtk.symbol(0, c"gtk_widget_show"), find_changed, 0, 2)
-    let _ = Gtk.connect(find_bar, c"stop-search", Gtk.symbol(0, c"gtk_button_clicked"), find_exit, 0, 2)
+    let _ = Gtk.connect(find_bar, c"changed", Gtk.show_callback().raw(), find_changed, 0, 2)
+    let _ = Gtk.connect(find_bar, c"stop-search", Gtk.clicked().raw(), find_exit, 0, 2)
     let prev = 0u64
     let next = 0u64
     for tool in tools {
         if tool.action == .FindNext {
-            let _ = Gtk.connect(find_bar, c"activate", Gtk.symbol(0, c"gtk_button_clicked"), tool.button, 0, 2)
+            let _ = Gtk.connect(find_bar, c"activate", Gtk.clicked().raw(), tool.button, 0, 2)
         }
         if tool.action == .PrevTab { prev = tool.button }
         if tool.action == .NextTab { next = tool.button }
@@ -50,7 +51,7 @@ fn build_window() -> Desktop needs { Gtk } {
     Gtk.pack(root, body, 1, 1, 0)
     let sidebar = Gtk.box_new(1, 0)
     Gtk.name(sidebar, c"sidebar")
-    Gtk.request(sidebar, 245, -1)
+    Gtk.request(sidebar, px(245), -1)
     Gtk.pack(body, sidebar, 0, 0, 0)
     let head = Gtk.box_new(0, 0)
     Gtk.name(head, c"sidehead")
@@ -74,7 +75,7 @@ fn build_window() -> Desktop needs { Gtk } {
     Gtk.tip(search, c"Type to search the workspace; clear to show this file’s outline")
     Gtk.pack(sidebar, search, 0, 1, 0)
     let symbol_pane = Gtk.scroll(0, 0)
-    Gtk.request(symbol_pane, -1, 139)
+    Gtk.request(symbol_pane, -1, px(139))
     Gtk.pack(sidebar, symbol_pane, 0, 1, 0)
     let results = Gtk.box_new(1, 0)
     Gtk.add(symbol_pane, results)
@@ -87,6 +88,7 @@ fn build_window() -> Desktop needs { Gtk } {
     Gtk.pack(editor, stack, 1, 1, 0)
     Gtk.add(stack, book)
     let ui = appearance(bar, sidebar, stack, brand, tools)
+    if std.os.windows() { Gtk.show(bar) }
     let changed = Gtk.sink(Gtk.label(c""))
     let page = new_page(book, changed)
     key_navigation(page.view, prev, next, false)
@@ -102,7 +104,7 @@ fn build_window() -> Desktop needs { Gtk } {
         Gtk.pack(suggestions, button, 0, 0, 0)
         choices.push(button)
     }
-    let foot = Gtk.box_new(0, 16)
+    let foot = Gtk.box_new(0, px(16))
     Gtk.name(foot, c"foot")
     Gtk.pack(root, foot, 0, 1, 0)
     Gtk.pack(foot, drawing(5, 56, 18), 0, 0, 0)
@@ -119,7 +121,7 @@ fn build_window() -> Desktop needs { Gtk } {
     let position = Gtk.label(c"")
     Gtk.name(position, c"position")
     Gtk.pack(foot, position, 0, 0, 0)
-    let _ = Gtk.connect(window, c"delete-event", Gtk.symbol(0, c"gtk_widget_hide_on_delete"), 0, 0, 0)
+    let _ = Gtk.connect(window, c"delete-event", Gtk.close_callback().raw(), 0, 0, 0)
     Desktop { ui, root_name, window, book, prev, next, find_bar, find_changed, find_exit, page, tabs, changed, position, status, tools, browser, suggestions, choices, server, search, results, symbol_pane, mode }
 }
 

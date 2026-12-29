@@ -1,0 +1,120 @@
+namespace aorta
+
+// GDK already scales the backing surface for integer HiDPI displays. Win32
+// leaves fractional DPI (e.g. 144) in the screen resolution for layout.
+fn layout_scale(dpi: f64) -> f64 {
+    if dpi <= 0.0 { return 1.0 }
+    std.num.clamp(dpi / 96.0, 1.0, 2.0)
+}
+
+fn ui_scale() -> f64 needs { Gtk } {
+    if !std.os.windows() { return 1.0 }
+    layout_scale(Gtk.resolution(Gtk.screen()))
+}
+
+fn px(value: i32) -> i32 needs { Gtk } {
+    if value <= 0 { return value }
+    (value.to_f64() * ui_scale() + 0.5).to_i32()
+}
+
+fn window_size(window: u64) needs { Gtk } {
+    let width = px(1216)
+    let height = px(800)
+    if std.os.windows() {
+        let monitor = Gtk.primary(Gtk.display())
+        if monitor != 0 {
+            let area = [0i32; 4]
+            Gtk.work_area(monitor, mut area)
+            width = std.num.min(width, area[2] - px(32))
+            height = std.num.min(height, area[3] - px(76))
+        }
+    }
+    Gtk.size(window, width, height)
+}
+
+// Vector controls stay sharp at fractional DPI and inherit the active theme.
+priv const MINIMIZE: u64 = 1
+priv const MAXIMIZE: u64 = 2
+priv const CLOSE: u64 = 3
+
+@c_fn("aorta_caption")
+fn draw_caption(widget: u64, cr: u64, icon: u64) -> i32 needs { Gtk } {
+    let button = Gtk.parent(widget)
+    let color = [0.0f64; 4]
+    Gtk.foreground(Gtk.style_context(button), Gtk.widget_state(button), mut color)
+    let size = px(10).to_f64()
+    let x = std.f64.floor((Gtk.width(widget).to_f64() - size) * 0.5)
+    let y = std.f64.floor((Gtk.height(widget).to_f64() - size) * 0.5)
+    let pen = ui_scale()
+    Gtk.save_context(cr)
+    defer Gtk.restore(cr)
+    Gtk.rgba(cr, color[0], color[1], color[2], color[3])
+    Gtk.pen(cr, pen)
+    Gtk.translate(cr, x + pen * 0.5, y + pen * 0.5)
+    let edge = size - pen
+    if icon == MINIMIZE {
+        Gtk.start(cr, 0.0, std.f64.floor(size / 2.0))
+        Gtk.line_to(cr, size, std.f64.floor(size / 2.0))
+    } else if icon == CLOSE {
+        Gtk.start(cr, 0.0, 0.0)
+        Gtk.line_to(cr, edge, edge)
+        Gtk.start(cr, edge, 0.0)
+        Gtk.line_to(cr, 0.0, edge)
+    } else if Gtk.data(widget, c"restore") != 0 {
+        let offset = px(2).to_f64()
+        Gtk.rect(cr, 0.0, offset, edge - offset, edge - offset)
+        Gtk.start(cr, offset, offset)
+        Gtk.line_to(cr, offset, 0.0)
+        Gtk.line_to(cr, edge, 0.0)
+        Gtk.line_to(cr, edge, edge - offset)
+        Gtk.line_to(cr, edge - offset, edge - offset)
+    } else { Gtk.rect(cr, 0.0, 0.0, edge, edge) }
+    Gtk.stroke(cr)
+    0
+}
+
+fn caption_button(controls: u64, icon: u64, label: std.ffi.CStr) -> u64 needs { Gtk } {
+    let button = Gtk.plain_button()
+    let image = Gtk.canvas()
+    let _ = Gtk.on_draw(image, c"draw", Gtk.caption_callback(), icon, 0, 0)
+    Gtk.add(button, image)
+    Gtk.tip(button, label)
+    Gtk.focus_click(button, 0)
+    Gtk.pack(controls, button, 0, 1, 0)
+    button
+}
+
+// Keep the native window title for the task switcher. GTK uses the toolbar's
+// empty space for dragging, double-clicks and the window menu.
+fn window_bar(window: u64, root: u64, bar: u64) needs { Gtk } {
+    if !std.os.windows() {
+        Gtk.pack(root, bar, 0, 0, 0)
+        return
+    }
+    Gtk.titlebar(window, bar)
+    let controls = Gtk.box_new(0, 0)
+    Gtk.name(controls, c"caption-buttons")
+    Gtk.pack_end(bar, controls, 0, 0, 0)
+    let minimize = caption_button(controls, MINIMIZE, c"Minimize")
+    let maximize = caption_button(controls, MAXIMIZE, c"Maximize")
+    let close = caption_button(controls, CLOSE, c"Close")
+    Gtk.name(close, c"exit")
+    let _ = Gtk.connect(minimize, c"clicked", Gtk.minimize_callback().raw(), window, 0, 2)
+    let _ = Gtk.connect(maximize, c"clicked", Gtk.maximize_callback().raw(), window, 0, 2)
+    let _ = Gtk.connect(close, c"clicked", Gtk.quit_callback().raw(), window, 0, 2)
+    let _ = Gtk.connect(window, c"notify::is-maximized", Gtk.state_callback().raw(), maximize, 0, 0)
+}
+
+@c_fn("aorta_toggle_maximize")
+fn toggle_maximize(window: u64, _button: u64) needs { Gtk } {
+    if Gtk.maximized(window) != 0 { Gtk.restore_window(window) }
+    else { Gtk.maximize(window) }
+}
+
+@c_fn("aorta_window_state")
+fn update_maximize(window: u64, _property: u64, button: u64) needs { Gtk } {
+    let restore = Gtk.maximized(window) != 0
+    Gtk.set_data(Gtk.child(button), c"restore", if restore { 1 } else { 0 })
+    Gtk.redraw(button)
+    Gtk.tip(button, if restore { c"Restore down" } else { c"Maximize" })
+}

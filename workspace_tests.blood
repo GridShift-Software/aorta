@@ -85,6 +85,40 @@ test "explorer remembers nested branches and the active file after collapse and 
     }
 }
 
+test "rename accepts a native workspace URI and refuses sibling and parent paths" {
+    provide { std.sys.Host, Gtk } {
+        if Gtk.init(0, 0) == 0 { return }
+        let dir = std.r#test.TempDir.with_prefix("aorta-rename-")?
+        defer dir.close()?
+        let root = dir.join("app")?
+        let sibling = dir.join("app-extra")?
+        std.sys.Fs.make_dir_all(root)?
+        std.sys.Fs.make_dir_all(sibling)?
+        let peer = path_join(root, "peer #λ.blood")
+        let outside = path_join(sibling, "peer.blood")
+        std.sys.write_text(peer, "name")?
+        std.sys.write_text(outside, "name")?
+        let d = build_window()
+        defer Gtk.unref(d.changed)
+        defer Gtk.destroy(d.window)
+        let e = sample("name")
+        e.path = path_join(root, "main.blood")
+        let c = Client { root: root.clone() }
+        c.extra.action = .Rename
+        c.extra.original = "name"
+        let edit = "[{\"range\":{\"start\":{\"line\":0,\"character\":0},\"end\":{\"line\":0,\"character\":4}},\"newText\":\"next\"}]"
+        let target = std.json.encode(file_uri(peer))
+        c.extra.changes = "{\"changes\":{$target:$edit}}"
+        let .Some(plan) = d.preview(e, c)? else { assert false; return }
+        assert plan.len() == 1 && same_path(plan[0].path, peer) && plan[0].text == "next"
+        for other in [outside, path_join(root, "../app-extra/peer.blood")] {
+            let uri = std.json.encode(file_uri(other))
+            c.extra.changes = "{\"changes\":{$uri:$edit}}"
+            assert d.preview(e, c)?.is_none()
+        }
+    }
+}
+
 test "native language selection resets cleanly to plain text and Blood" {
     provide { Gtk } {
         if Gtk.init(0, 0) == 0 { return }

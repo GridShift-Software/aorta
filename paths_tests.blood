@@ -1,0 +1,53 @@
+namespace aorta
+
+test "native project discovery walks nested directories and prefers the workspace" {
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.with_prefix("aorta workspace ")?
+        defer dir.close()?
+        let pkg = dir.join("app")?
+        let src = path_join(pkg, "src")
+        std.sys.Fs.make_dir_all(src)?
+        std.sys.write_text(path_join(pkg, "package.blood"), "Package { name: \"app\" }")?
+        assert project(src) == pkg
+        std.sys.write_text(dir.join("workspace.blood")?, "")?
+        assert project(src) == dir.path()
+        assert path_name(src)? == "src"
+        assert path_parent(src)? == pkg
+    }
+}
+
+test "host paths keep POSIX backslashes and handle Windows drives and UNC shares" {
+    if std.os.target() is .Windows {
+        let path = "C:\\My λ\\some #%.blood"
+        assert file_uri(path) == "file:///C:/My%20%CE%BB/some%20%23%25.blood"
+        assert local_path(file_uri(path), path) == .Some(path.clone())
+        assert local_path("file:///c%3A/src/file.blood", path) == .Some("c:\\src\\file.blood")
+        assert local_path("file:///C:/a%00.blood", path).is_none()
+        assert local_path("file:////server/share/a.blood", path).is_none()
+        assert same_path(path, "c:/My λ/some #%.blood")
+        assert path_parent("C:\\My λ")? == "C:\\"
+        let share = "\\\\server\\share\\file.blood"
+        assert file_uri(share) == "file://server/share/file.blood"
+        assert local_path(file_uri(share), path).is_none()
+        assert local_path("file://other/share/file.blood", share).is_none()
+        assert local_path(file_uri(share), share) == .Some(share)
+    } else {
+        let path = "/src/a\\b.blood"
+        assert file_uri(path) == "file:///src/a%5Cb.blood"
+        assert !same_path(path, "/src/a/b.blood") && !same_path("/A", "/a")
+        assert local_path(file_uri(path), path) == .Some(path)
+    }
+}
+
+test "compiler locations support native and relative paths" {
+    let doc = "hello\r\nworld"
+    let relative = path_join("src", "main.blood")
+    assert diagnostic_offset(relative, doc, "main.blood:2:3: problem") == .Some(9)
+    assert diagnostic_offset(relative, doc, "src/main.blood:2:3: problem") == .Some(9)
+    if std.os.target() is .Windows {
+        let path = "C:\\My App\\src\\main.blood"
+        assert diagnostic_offset(path, doc, "src/main.blood:2:3: problem") == .Some(9)
+        assert diagnostic_offset(path, doc, "[check] bad at c:/My App/src/main.blood:2:3 (expr 1)") == .Some(9)
+        assert diagnostic_offset(path, doc, "D:\\My App\\src\\main.blood:2:3: problem").is_none()
+    }
+}
